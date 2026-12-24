@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { MOVE, WEAPONS, RULES, F, GRENADE, INTERP_MS, reloadTime } from '../shared/config.js';
+import { MOVE, WEAPONS, RULES, F, GRENADE, INTERP_MS, TEAMS, reloadTime } from '../shared/config.js';
 import { raycast, boxes, pickups, ARENA } from '../shared/map.js';
 import { moveBody, overlap, rayPlayer } from '../shared/physics.js';
 import { buildWorld, SUN } from './world.js';
@@ -118,7 +118,10 @@ export class Game {
     const S = get();
     switch (m.t) {
       case 'joined': history.replaceState(null, '', '?room=' + m.code); set({ me: m.id, phase: 'lobby', error: '', chat: [], end: null }); break;
-      case 'lobby': { set({ lobby: m }); if (m.state === 'lobby' && S.phase !== 'menu') { this.clear(); set({ phase: 'lobby', end: null }); } const ids = new Set(m.players.map(p => p.id)); for (const [id, r] of this.remotes) if (!ids.has(id) || r.team !== m.players.find(p => p.id === id).team) { r.c.dispose(); this.remotes.delete(id); } break; }
+      case 'lobby': { const was = this.info(S.me)?.team; set({ lobby: m }); const side = this.info(S.me)?.team; if (m.state === 'lobby' && S.phase !== 'menu') { this.clear(); set({ phase: 'lobby', end: null }); } const ids = new Set(m.players.map(p => p.id)); for (const [id, r] of this.remotes) if (!ids.has(id) || r.team !== m.players.find(p => p.id === id).team) { r.c.dispose(); this.remotes.delete(id); }
+        // friend and enemy looks depend on our own side, so rebuild everyone after a switch
+        if (S.phase === 'play' && was !== undefined && side !== was) { for (const r of this.remotes.values()) r.c.dispose(); this.remotes.clear(); this.seen = {}; this.toast(`You are now on ${TEAMS[side].name}`); } break; }
+      case 'note': this.toast(m.m); break;
       case 'start': this.clear(); this.fx.clearHoles(); this.goAt = m.goAt; this.endAt = m.endAt; this.countN = 99; this.setPicks(m.picks); set({ phase: 'play', end: null, score: m.score, limit: m.limit, over: m.over, feed: [], banner: null, dead: null, stats: toStats(m.stats), showSettings: false }); this.vm.setTeam(this.info(S.me)?.team ?? 0); if (S.touch) set({ locked: true }); else if (!S.locked && navigator.userActivation?.isActive) this.lock(); keepAwake(true); break;
       case 'st': this.endAt = m.endAt; set({ stats: toStats(m.stats) }); break;
       case 'over': this.endAt = m.endAt; set({ over: true }); this.banner('OVERTIME', 'Next kill wins'); audio.play('go'); break;
@@ -135,7 +138,7 @@ export class Game {
       case 'x': this.fx.boom(m.id, m.p, this.cam.position); break;
       case 'pk': this.world.picks[m.i].visible = !!m.on; if (!m.on) { const k = pickups[m.i]; if (m.by === S.me) { audio.play('pick', { gain: 0.8 }); if (k.k === 'ammo') { this.ammo.forEach((a, i) => { a.res = WEAPONS[i].reserve; }); this.nades = RULES.nades; this.syncAmmo(); this.toast('Ammo and grenades refilled'); } else this.toast('+60 health'); } else audio.play('pick', { gain: 0.5, at: k }); } break;
       case 'chat': { const c = { ...m, key: ++this.uid, at: Date.now() }; set({ chat: [...get().chat.slice(-30), c] }); break; }
-      case 'end': { document.exitPointerLock?.(); keepAwake(false); this.fire = this.aim = false; const mine = this.info(S.me)?.team; set({ phase: 'end', end: m, score: m.score, stats: toStats(m.stats), dead: null, scoped: false, showScores: false, chatOpen: false }); audio.play(m.win === mine ? 'win' : 'lose', { vary: 0, gain: 0.9 }); this.orbit = Math.random() * 6; break; }
+      case 'end': { document.exitPointerLock?.(); keepAwake(false); this.fire = this.aim = false; const mine = this.info(S.me)?.team; set({ phase: 'end', end: { ...m, mine }, score: m.score, stats: toStats(m.stats), dead: null, scoped: false, showScores: false, chatOpen: false }); audio.play(m.win === mine ? 'win' : 'lose', { vary: 0, gain: 0.9 }); this.orbit = Math.random() * 6; break; }
       case 'lost': this.clear(); document.exitPointerLock?.(); set({ phase: 'menu', lobby: null, error: 'Connection to the server was lost. Rejoin with the room code if the match is still on.' }); break;
     }
   }
@@ -166,7 +169,7 @@ export class Game {
     if (mine && m.k !== m.v) { buzz([25, 40, 25]); audio.play('kill', { vary: 0, gain: 0.9, rate: 1 + Math.min(4, m.multi - 1) * 0.12 }); const multi = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL'][m.multi] ?? 'RAMPAGE', streak = { 5: 'KILLING SPREE', 8: 'DOMINATING', 12: 'UNSTOPPABLE' }[m.streak]; this.banner(streak || multi || (m.head ? 'HEADSHOT' : 'ELIMINATED'), v?.name); }
   }
   banner(title, sub) { const key = ++this.uid; set({ banner: { title, sub, key } }); setTimeout(() => get().banner?.key === key && set({ banner: null }), 1900); }
-  toast(text) { const key = ++this.uid; set({ toast: { text, key } }); setTimeout(() => get().toast?.key === key && set({ toast: null }), 1800); }
+  toast(text) { const key = ++this.uid; set({ toast: { text, key } }); setTimeout(() => get().toast?.key === key && set({ toast: null }), 2600); }
   hitmark(m) { audio.play(m.head ? 'head' : 'hit', { gain: m.head ? 0.8 : 0.65 }); const e = this.ui.hit; if (e) { e.className = 'hitmark' + (m.kill ? ' kill' : m.head ? ' head' : ''); e.getAnimations().forEach(a => a.cancel()); e.animate([{ opacity: 1, transform: `translate(-50%,-50%) scale(${m.kill ? 1.5 : 1.15})` }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.35 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1)' }], { duration: m.kill ? 480 : 260 }); }
     const L = this.ui.numbers; if (L) { const v = V(m.p[0], m.p[1] + 1.8, m.p[2]).project(this.cam); if (v.z < 1) { const n = document.createElement('b'); n.textContent = m.n; if (m.head) n.className = 'head'; n.style.left = (v.x * 50 + 50) + '%'; n.style.top = (50 - v.y * 50) + '%'; L.append(n); const dx = (Math.random() - 0.5) * 60; n.animate([{ transform: 'translate(0,0)', opacity: 1 }, { transform: `translate(${dx}px,-46px)`, opacity: 0 }], { duration: 750, easing: 'ease-out' }).onfinish = () => n.remove(); } } }
   dmgFrom(p) { const L = this.ui.dmg; if (!L) return; const e = document.createElement('i'); L.append(e); const a = Math.atan2(-(p[0] - this.me.x), -(p[2] - this.me.z)); e.style.transform = `rotate(${-wrap(a - this.yaw)}rad)`; e.animate([{ opacity: 0.95 }, { opacity: 0 }], { duration: 1100 }).onfinish = () => e.remove(); }

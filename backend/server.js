@@ -101,7 +101,7 @@ wss.on('connection', ws => {
       room = new Room(newCode(), r => rooms.delete(r.code), hooks);
       rooms.set(room.code, room);
       player = room.join(ws, m.name);
-      if (m.quick) room.start();
+      if (m.quick) room.practice();
     } else if (m.t === 'join') {
       const r = rooms.get(String(m.code ?? '').toUpperCase().trim());
       if (!r) return fail('No room with that code. Check the code, or ask for a new invite.');

@@ -25,11 +25,12 @@ export function Invite({ code }) {
 const LABEL = {
   minutes: ['Match time', v => v + ' min'], limit: ['Kill limit', v => (v ? v : 'None')], size: ['Fill teams with bots', v => (v ? `${v} v ${v}` : 'No bots')], skill: ['Bot skill', v => ['Easy', 'Normal', 'Hard'][v]],
 };
+export const emptySide = lobby => [0, 1].some(t => !lobby?.players.some(p => p.team === t));
 export default function Lobby({ game }) {
   const lobby = useStore(s => s.lobby), me = useStore(s => s.me);
   if (!lobby) return null;
   const host = lobby.host === me, mine = lobby.players.find(p => p.id === me)?.team, hostName = lobby.players.find(p => p.id === lobby.host)?.name;
-  const empty = [0, 1].some(t => !lobby.players.some(p => p.team === t));
+  const empty = emptySide(lobby);
   return (
     <main className="lobby">
       <header><Invite code={lobby.code} /><button className="btn quiet" onClick={() => game.leave()}>Leave room</button></header>
@@ -46,12 +47,12 @@ export default function Lobby({ game }) {
         })}
         <section className="panel rules">
           <h2>Match</h2>
-          {Object.entries(LABEL).map(([k, [label, f]]) => (
+          {Object.entries(LABEL).filter(([k]) => lobby.bots || (k !== 'size' && k !== 'skill')).map(([k, [label, f]]) => (
             <div className="opt" key={k}><span id={'o-' + k}>{label}</span>
               {host ? <select aria-labelledby={'o-' + k} value={lobby.opt[k]} onChange={e => net.send({ t: 'opt', k, v: +e.target.value })}>{OPTIONS[k].map(v => <option key={v} value={v}>{f(v)}</option>)}</select> : <b>{f(lobby.opt[k])}</b>}</div>
           ))}
           {host ? <button className="btn main" disabled={empty} onClick={() => net.send({ t: 'start' })}>Start match</button> : <p className="wait">Waiting for {hostName} to start the match.</p>}
-          {host && empty && <p className="wait">Both teams need at least one player. Add bots or switch sides.</p>}
+          {host && empty && <p className="wait">{lobby.bots ? 'Both teams need at least one player. Add bots or switch sides.' : 'Each team needs at least one player. Send the invite link to a friend. Teams can be uneven, like 1 v 3.'}</p>}
         </section>
       </div>
       <Chat inline />

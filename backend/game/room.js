@@ -16,7 +16,8 @@ export class Room {
     this.hooks = hooks;
     this.code = code; this.onEmpty = onEmpty;
     this.players = new Map();
-    this.opt = { ...DEFAULTS };
+    // friend rooms hold real players only; the solo practice button turns bots on
+    this.bots = false; this.opt = { ...DEFAULTS, size: 0 };
     this.state = 'lobby'; this.host = 0;
     this.score = [0, 0]; this.goAt = 0; this.endAt = 0; this.over = false;
     this.nades = []; this.nadeId = 1;
@@ -25,6 +26,9 @@ export class Room {
     this.due = this.last;
     this.schedule();
   }
+  practice() { this.bots = true; this.opt.size = DEFAULTS.size; this.start(); }
+  /** Any split works (1 v 3, 2 v 5), but someone has to be on each side. */
+  get ready() { return this.bots && this.opt.size > 0 || [0, 1].every(t => [...this.players.values()].some(p => p.team === t)); }
   get humans() { return [...this.players.values()].filter(p => p.ws); }
 
   // ---- messaging ----
@@ -35,7 +39,7 @@ export class Room {
   }
   castLobby() {
     this.cast({
-      t: 'lobby', code: this.code, host: this.host, state: this.state, opt: this.opt,
+      t: 'lobby', code: this.code, host: this.host, state: this.state, opt: this.opt, bots: this.bots,
       players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, bot: !p.ws })),
     });
   }
@@ -99,7 +103,7 @@ export class Room {
     this.goAt = now + RULES.countdown * 1000; this.endAt = this.goAt + this.opt.minutes * 60000;
     this.picks.fill(0);
     this.fillBots();
-    for (const p of this.players.values()) Object.assign(p, { kills: 0, deaths: 0, assists: 0, streak: 0, multi: 0, alive: false, since: 0 });
+    for (const p of this.players.values()) Object.assign(p, { kills: 0, deaths: 0, assists: 0, streak: 0, multi: 0, alive: false, since: 0, switchAt: 0 });
     this.hooks.started?.(this);
     this.castLobby();
     this.cast(this.startMsg());
@@ -118,6 +122,20 @@ export class Room {
   }
   /** Accounts keep their kills even if they leave early; matches and wins need the final whistle. */
   saveStats(p, finished, won) { if (p.ws) this.hooks.stats?.(p, { finished, won, seconds: Math.max(0, Math.round((performance.now() - Math.max(this.goAt, p.since || 0)) / 1000)) }); }
+  switchTeam(p, team, now) {
+    if ((team !== 0 && team !== 1) || team === p.team) return;
+    if (this.state === 'play') {
+      const no = m => this.send(p, { t: 'note', m });
+      const wait = Math.ceil(((p.switchAt || 0) + RULES.switchWait * 1000 - now) / 1000);
+      if (p.switchAt && wait > 0) return no(`You can switch again in ${wait} seconds.`);
+      if (p.alive && p.hurtAt && now - p.hurtAt < 5000) return no('You were just hit. Try again in a few seconds.');
+      if (!this.bots && ![...this.players.values()].some(o => o !== p && o.team === p.team)) return no('You are the last player on this team, so you cannot leave it now.');
+      p.switchAt = now;
+    }
+    p.team = team; this.fillBots(); this.castLobby();
+    // a living player restarts at the new base; a dead one respawns there when the timer ends
+    if (this.state === 'play' && p.alive) this.spawn(p);
+  }
   toLobby() { this.state = 'lobby'; this.castLobby(); }
 
   spawn(p) {
@@ -276,15 +294,11 @@ export class Room {
         if (text && now - (p.chatAt || 0) > 400) { p.chatAt = now; this.cast({ t: 'chat', id: p.id, name: p.name, team: p.team, m: text }); }
         return;
       }
-      case 'team':
-        if ((m.team === 0 || m.team === 1) && m.team !== p.team && this.state !== 'play') {
-          p.team = m.team; this.fillBots(); this.castLobby();
-        }
-        return;
+      case 'team': return this.switchTeam(p, m.team, now);
     }
     if (p.id !== this.host) return;
-    if (m.t === 'opt' && this.state === 'lobby' && Object.hasOwn(OPTIONS, m.k) && OPTIONS[m.k].includes(m.v)) { this.opt[m.k] = m.v; this.fillBots(); this.castLobby(); }
-    else if (m.t === 'start' && this.state !== 'play') this.start();
+    if (m.t === 'opt' && this.state === 'lobby' && Object.hasOwn(OPTIONS, m.k) && OPTIONS[m.k].includes(m.v) && (this.bots || (m.k !== 'size' && m.k !== 'skill'))) { this.opt[m.k] = m.v; this.fillBots(); this.castLobby(); }
+    else if (m.t === 'start' && this.state !== 'play' && this.ready) this.start();
     else if (m.t === 'tolobby' && this.state === 'end') this.toLobby();
   }
 

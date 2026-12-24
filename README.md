@@ -24,6 +24,12 @@ npm run dev
 Open http://localhost:5173. Friends on the same Wi-Fi can use the invite link shown in the lobby
 (allow Node through the Windows Firewall if it asks).
 
+## Rooms and teams
+
+Rooms hold real players only, up to 12. Teams can be any split, such as 1 v 3, as long as each side has someone.
+Players pick a side in the lobby, and can switch during a match from the pause menu or after it on the results screen.
+"Play now against bots" on the menu is separate, for practice.
+
 ## Playing on a phone
 
 Open the invite link and turn the phone sideways. Left thumb moves (push far forward to sprint), right thumb looks,

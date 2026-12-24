@@ -53,7 +53,7 @@ export const reloadTime = (w, mag) => WEAPONS[w].reload * (mag > 0 ? 0.78 : 1);
 
 export const RULES = {
   hp: 100, respawn: 4, regenDelay: 6, regenRate: 14, protect: 1.6, nades: 2,
-  fuse: 2.1, blast: 7.5, blastDmg: 135, pickupTime: 20, countdown: 4, overtime: 60, maxPlayers: 12,
+  fuse: 2.1, blast: 7.5, blastDmg: 135, pickupTime: 20, countdown: 4, overtime: 60, maxPlayers: 12, switchWait: 15,
 };
 
 export const OPTIONS = {

@@ -36,6 +36,10 @@ export function Scores() {
     </div>
   );
 }
+export function SwitchTeam() {
+  const other = 1 - useTeam();
+  return <button className="btn" onClick={() => net.send({ t: 'team', team: other })}>Switch to {TEAMS[other].name}</button>;
+}
 function Top() {
   const score = useStore(s => s.score), clock = useStore(s => s.clock), limit = useStore(s => s.limit), over = useStore(s => s.over), team = useTeam();
   const side = i => <div className={'side t' + i + (team === i ? ' mine' : '')}><span>{TEAMS[i].name}</span><b>{score[i]}</b></div>;
@@ -73,10 +77,11 @@ function Dead() {
   return <div className="dead"><p>{d.by ? <>Taken out by <b className={'c' + d.team}>{d.by}</b></> : 'You blew yourself up'}</p>{d.by && <small>{WEAPONS[d.w]?.name || 'Grenade'}{d.head ? ', headshot' : ''}. They have {d.hp} health left.</small>}<div className="respawn"><i style={{ width: (1 - left / RULES.respawn) * 100 + '%' }} /></div><small>Back in {Math.ceil(left)}</small></div>;
 }
 function Pause({ game }) {
-  const [tab, setTab] = useState('set'), code = useStore(s => s.lobby?.code), hostMe = useStore(s => s.lobby?.host === s.me), touch = useStore(s => s.touch);
+  const [tab, setTab] = useState('set'), code = useStore(s => s.lobby?.code), hostMe = useStore(s => s.lobby?.host === s.me), touch = useStore(s => s.touch), toast = useStore(s => s.toast);
   return (
     <div className="pause"><div className="panel">
       <button className="btn main" autoFocus onClick={() => game.lock()}>{touch ? 'Resume' : 'Click to play'}</button>
+      <SwitchTeam />{toast && <p className="wait" role="status">{toast.text}</p>}
       <Invite code={code || ''} />
       <nav>{[['set', 'Settings'], ['keys', 'Controls']].map(([k, l]) => <button key={k} aria-expanded={tab === k} onClick={() => setTab(k)}>{l}</button>)}</nav>
       {tab === 'set' ? <Settings game={game} /> : <Controls />}
@@ -96,7 +101,7 @@ export default function Hud({ game }) {
       <canvas className="map" width="220" height="220" ref={reg('map')} aria-label="Minimap" />
       <Top /><Feed />{!dead && <><Vitals /><Ammo /></>}<Dead />
       {banner && <div className="banner" key={banner.key}><b>{banner.title}</b><span>{banner.sub}</span></div>}
-      {toast && <div className="toast" key={toast.key}>{toast.text}</div>}
+      {toast && (locked || chatOpen) && <div className="toast" key={toast.key}>{toast.text}</div>}
       {count > 0 && <div className="countdown"><p>You are <b className={'c' + team}>{TEAMS[team].name}</b></p><strong key={count}>{count}</strong></div>}
       {scores && <div className="board"><Scores /></div>}
       {show && <div className="perf">{fps} FPS&ensp;{ping} ms</div>}
