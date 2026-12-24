@@ -52,6 +52,23 @@ Good to know:
 - Rooms live in memory: run one instance, and expect a redeploy to end running matches.
 - To accept players only from your site, set `ALLOWED_ORIGINS` on Render to your Vercel address.
 
+## Accounts, Google login and the admin panel
+
+Set these on Render under Environment (locally: copy `backend/.env.example` to `backend/.env`). Never commit real values.
+
+| Key | Value |
+| --- | --- |
+| `DATABASE_URL` | Your Postgres connection string. Tables are created on first start. Without it, everyone plays as a guest. |
+| `GOOGLE_CLIENT_ID` | Turns on the Google button. See below. |
+| `ADMIN_EMAILS` | Google accounts allowed into the admin panel, comma separated. |
+
+**Google login:** in Google Cloud Console open APIs & Services > Credentials, create an OAuth client ID of type
+*Web application*, and add your Vercel address and `http://localhost:5173` under *Authorized JavaScript origins*.
+Copy the client ID to `GOOGLE_CLIENT_ID`. The client secret is not needed.
+
+**Admin with a username:** create the account in the game, then run `npm run make-admin -- <username>` in `backend`.
+Admins see an *Open admin panel* button under their name in the menu.
+
 ## Changing the game
 
 | What | Where |

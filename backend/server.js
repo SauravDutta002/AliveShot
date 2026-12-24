@@ -7,6 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { Room } from './game/room.js';
+import { initDb, later, dbReady } from './lib/db.js';
+import { handleApi } from './lib/api.js';
+import { fromToken } from './lib/accounts.js';
+
+try { process.loadEnvFile(fileURLToPath(new URL('.env', import.meta.url))); } catch { /* hosted: real environment variables */ }
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOSTED = !!process.env.RENDER || process.env.NODE_ENV === 'production';
@@ -28,6 +33,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
     return res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
   }
+  if (handleApi(req, res, url, ORIGINS, live)) return;
   let file = path.join(DIST, url === '/' ? 'index.html' : url);
   if (!file.startsWith(DIST + path.sep)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
@@ -50,6 +56,23 @@ function newCode() {
   return c;
 }
 
+// ---- who is here, for the admin panel ----
+const seen = (ws, played) => { if (ws.vid) later(`insert into visits (hour, visitor, played) values (date_trunc('hour', now()), $1, $2) on conflict (hour, visitor) do update set played = visits.played or excluded.played`, [ws.vid, played]); };
+const playingNow = () => [...rooms.values()].filter(r => r.state === 'play').flatMap(r => r.humans);
+function live() {
+  return {
+    online: wss.clients.size, playing: playingNow().length, uptime: Math.round(process.uptime()),
+    rooms: [...rooms.values()].map(r => ({ code: r.code, state: r.state, score: r.score, bots: r.players.size - r.humans.length, left: r.state === 'play' ? Math.max(0, Math.round((r.endAt - performance.now()) / 1000)) : 0, players: r.humans.map(p => ({ name: p.name, team: p.team, account: !!p.ws.user, kills: p.kills, ping: p.ping })) })),
+  };
+}
+// only written while someone is playing, so an idle game lets the database sleep
+setInterval(() => { const ps = playingNow(); if (!ps.length) return; later('insert into samples (online, playing) values ($1, $2) on conflict do nothing', [wss.clients.size, ps.length]); ps.forEach(p => seen(p.ws, true)); }, 60000).unref();
+const hooks = {
+  started: room => room.humans.forEach(p => seen(p.ws, true)),
+  stats: (p, r) => { if (p.ws?.user) later('update users set kills = kills + $2, deaths = deaths + $3, assists = assists + $4, wins = wins + $5, matches = matches + $6, play_seconds = play_seconds + $7, last_seen = now() where id = $1', [p.ws.user, p.kills, p.deaths, p.assists, r.won ? 1 : 0, r.finished ? 1 : 0, r.seconds]); },
+  ended: (room, seconds) => later('insert into matches (code, humans, bots, ember, tide, seconds) values ($1, $2, $3, $4, $5, $6)', [room.code, room.humans.length, room.players.size - room.humans.length, room.score[0], room.score[1], seconds]),
+};
+
 wss.on('connection', ws => {
   let room = null, player = null, count = 0, windowAt = Date.now();
   ws.isAlive = true;
@@ -66,10 +89,16 @@ wss.on('connection', ws => {
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
+    if (m.t === 'hi') { // visitor id (random, made by the browser) and login, sent on every connect
+      if (typeof m.vid === 'string' && /^[\w-]{8,40}$/.test(m.vid)) { ws.vid = m.vid; seen(ws, false); }
+      ws.user = null;
+      if (m.token && dbReady()) fromToken(m.token).then(u => { ws.user = u ? u.id : null; }).catch(() => {});
+      return;
+    }
     if (m.t === 'create') {
       if (rooms.size >= MAX_ROOMS) return fail('The server is full right now. Try again in a few minutes.');
       leave();
-      room = new Room(newCode(), r => rooms.delete(r.code));
+      room = new Room(newCode(), r => rooms.delete(r.code), hooks);
       rooms.set(room.code, room);
       player = room.join(ws, m.name);
       if (m.quick) room.start();
@@ -89,6 +118,7 @@ setInterval(() => {
   for (const ws of wss.clients) { if (!ws.isAlive) { ws.terminate(); continue; } ws.isAlive = false; ws.ping(); }
 }, 15000);
 
+await initDb();
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`AliveShot server listening on port ${PORT}`);
   if (!HOSTED && fs.existsSync(DIST)) console.log(`  Play here:     http://localhost:${PORT}\n  Same Wi-Fi:    ${lan().map(a => `http://${a}:${PORT}`).join('  ')}`);

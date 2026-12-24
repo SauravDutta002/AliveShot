@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore, set, get } from '../store.js';
 import { net } from '../net.js';
-import { TEAMS, WEAPONS, RULES } from '../shared/config.js';
+import { TEAMS, WEAPONS, RULES, GRENADE } from '../shared/config.js';
 import Settings, { Controls } from './Settings.jsx';
+import { FaHeart, FaShieldHalved } from 'react-icons/fa6';
+import { Cross } from './Cross.jsx';
 import Touch from './Touch.jsx';
 import { Invite } from './Lobby.jsx';
 
@@ -44,14 +46,21 @@ function Feed() {
   return <ol className="feed">{feed.map(f => <li key={f.key} className={f.mine ? 'mine' : ''}>{!f.self && <b className={'c' + f.kt}>{f.k}</b>}{icons && <img src={icons[f.w]} alt={WEAPONS[f.w]?.name || 'Grenade'} />}{f.head && <i title="Headshot">HS</i>}<b className={'c' + f.vt}>{f.v}</b></li>)}</ol>;
 }
 function Vitals() {
-  const hp = useStore(s => s.hp), protect = useStore(s => s.protect);
-  return <div className={'vitals' + (hp <= 35 ? ' low' : '')}><b>{hp}</b><div className="bar" role="meter" aria-label="Health" aria-valuenow={hp} aria-valuemin={0} aria-valuemax={100}><i style={{ width: hp + '%' }} /></div>{protect && <span>Spawn protection</span>}</div>;
+  const hp = useStore(s => s.hp), protect = useStore(s => s.protect), last = useRef(hp), healing = hp > last.current && hp < 100;
+  useEffect(() => { last.current = hp; }, [hp]);
+  const state = hp > 60 ? 'good' : hp > 30 ? 'mid' : 'low';
+  return (
+    <div className={`vitals ${state}${healing ? ' healing' : ''}`}>
+      <div className="hp"><FaHeart aria-hidden="true" /><b>{hp}</b>{protect && <span><FaShieldHalved aria-hidden="true" /> Protected</span>}</div>
+      <div className="bar" role="meter" aria-label="Health" aria-valuenow={hp} aria-valuemin={0} aria-valuemax={100}><u style={{ width: hp + '%' }} /><i style={{ width: hp + '%' }} /></div>
+    </div>
+  );
 }
 function Ammo() {
   const w = useStore(s => s.w), mag = useStore(s => s.mag), res = useStore(s => s.res), nades = useStore(s => s.nades), rel = useStore(s => s.reloading), icons = useStore(s => s.icons), W = WEAPONS[w];
   return (
     <div className="ammo">
-      <ul>{WEAPONS.map((x, i) => <li key={x.id} className={i === w ? 'on' : ''}><kbd>{i + 1}</kbd>{icons && <img src={icons[i]} alt={x.name} />}</li>)}<li className={nades ? 'nade' : 'nade none'}><kbd>G</kbd>{icons && <img src={icons[4]} alt="Grenades" />}<b>{nades}</b></li></ul>
+      <ul>{WEAPONS.map((x, i) => <li key={x.id} className={i === w ? 'on' : ''}><kbd>{i + 1}</kbd>{icons && <img src={icons[i]} alt={x.name} />}</li>)}<li className={nades ? 'nade' : 'nade none'}><kbd>G</kbd>{icons && <img src={icons[GRENADE]} alt="Grenades" />}<b>{nades}</b></li></ul>
       <div className={'count' + (mag <= W.mag * 0.25 ? ' low' : '')}><b>{mag}</b><span>{res}</span></div>
       <p>{W.name}</p><div className="reload">{rel > 0 && <i key={w + '-' + rel + '-' + mag} style={{ animationDuration: rel + 's' }} />}</div>
     </div>
@@ -81,7 +90,7 @@ export default function Hud({ game }) {
   return (
     <div className={'hud' + (touch ? ' mobile' : '')}>
       {scoped && <div className="scope"><i /><i /><b /></div>}
-      <div className="cross" ref={reg('cross')}><i /><i /><i /><i /><b /></div>
+      <Cross reg={reg('cross')} />
       <div className="hitmark" ref={reg('hit')}><i /><i /><i /><i /></div>
       <div className="numbers" ref={reg('numbers')} /><div className="dmg" ref={reg('dmg')} />
       <canvas className="map" width="220" height="220" ref={reg('map')} aria-label="Minimap" />

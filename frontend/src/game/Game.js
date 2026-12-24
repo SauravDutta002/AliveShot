@@ -57,7 +57,10 @@ export class Game {
     else { const R = this.r; R.autoClear = true; R.render(this.scene, this.cam); if (vm) { R.autoClear = false; R.clearDepth(); R.render(this.vm.scene, this.vm.camera); R.autoClear = true; } }
   }
   /** Draw everything once behind the menu so shaders are compiled before the first fight. */
-  warm() { this.warmed = true; const keep = [this.vm.w, this.cam.position.clone()]; const c = [0, 1].map(t => { const c = new Character(t, 'x', true); c.root.position.set(t * 2, 0, -4); this.scene.add(c.root); c.guns.forEach(g => { g.visible = true; }); return c; }); this.vm.guns.forEach(g => { g.visible = true; }); this.vm.flash.visible = this.vm.nade.visible = true; this.fx.fl.forEach(f => { f.s.visible = true; }); this.fx.tr[0].m.visible = true; const n = this.fx.nadeModel.clone(); this.scene.add(n); this.cam.position.set(0, 1.6, 0); this.draw(true); c.forEach(x => x.dispose()); this.scene.remove(n); this.vm.guns.forEach((g, i) => { g.visible = i === keep[0]; }); this.cam.position.copy(keep[1]); this.vm.flash.visible = this.vm.nade.visible = false; this.fx.fl.forEach(f => { f.s.visible = false; }); this.fx.tr[0].m.visible = false; }
+  warm() { this.warmed = true; const keep = [this.vm.w, this.cam.position.clone()]; const c = [0, 1].map(t => { const c = new Character(t, 'x', true); c.root.position.set(t * 2, 0, -4); this.scene.add(c.root); c.guns.forEach(g => { g.visible = true; }); return c; }); this.vm.guns.forEach(g => { g.visible = true; }); this.vm.flash.visible = this.vm.nade.visible = true; this.fx.fl.forEach(f => { f.s.visible = true; }); this.fx.tr[0].m.visible = true; const n = this.fx.nadeModel.clone(); this.scene.add(n); this.cam.position.set(0, 1.6, 0);
+    // queue every shader first: the driver builds them in parallel, instead of one by one as each is drawn
+    const R = this.r; R.debug.checkShaderErrors = import.meta.env.DEV; R.setRenderTarget(this.composer ? this.composer.renderTarget1 : null); R.compile(this.scene, this.cam); R.compile(this.vm.scene, this.vm.camera); R.setRenderTarget(null);
+    this.draw(true); c.forEach(x => x.dispose()); this.scene.remove(n); this.vm.guns.forEach((g, i) => { g.visible = i === keep[0]; }); this.cam.position.copy(keep[1]); this.vm.flash.visible = this.vm.nade.visible = false; this.fx.fl.forEach(f => { f.s.visible = false; }); this.fx.tr[0].m.visible = false; }
 
   /** Side-on silhouettes of the real models, used as HUD and kill-feed icons. */
   icons() {
@@ -74,10 +77,10 @@ export class Game {
     on(window, 'resize', () => this.resize()); on(document, 'pointerlockchange', () => { const l = document.pointerLockElement === this.canvas; set({ locked: l }); if (!l) { this.keys.clear(); this.fire = this.aim = false; } });
     on(this.canvas, 'mousedown', e => { audio.init(); if (!get().locked) { this.lock(); return; } if (e.button === 0) { this.fire = true; this.trigger = true; } if (e.button === 2) this.aim = true; }); on(window, 'mouseup', e => { if (e.button === 0) this.fire = false; if (e.button === 2) this.aim = false; }); on(window, 'contextmenu', e => this.playing && e.preventDefault());
     on(document, 'mousemove', e => { if (!get().locked || Math.abs(e.movementX) > 700) return; const k = 0.0021 * get().settings.sens * (this.cam.fov / 82); this.yaw = wrap(this.yaw - e.movementX * k); this.pitch = clamp(this.pitch - e.movementY * k, -1.52, 1.52); });
-    on(window, 'wheel', e => { if (get().locked && Math.abs(e.deltaY) > 1) { const now = performance.now(); if (now - (this.wheelAt || 0) > 90) { this.wheelAt = now; this.select((this.w + (e.deltaY > 0 ? 1 : 3)) % 4); } } }, { passive: true });
+    on(window, 'wheel', e => { if (get().locked && Math.abs(e.deltaY) > 1) { const now = performance.now(); if (now - (this.wheelAt || 0) > 90) { this.wheelAt = now; this.select((this.w + (e.deltaY > 0 ? 1 : WEAPONS.length - 1)) % WEAPONS.length); } } }, { passive: true });
     on(window, 'keydown', e => {
       if (e.target.closest?.('input,select')) return; if (!this.playing) return; if (e.code === 'Tab') { e.preventDefault(); set({ showScores: true }); return; } if (!get().locked) return; if (e.code === 'Enter' || e.code === 'KeyT') { e.preventDefault(); document.exitPointerLock(); set({ chatOpen: true }); return; } if (['Space', 'Slash', 'Quote'].includes(e.code)) e.preventDefault(); if (e.repeat) return; this.keys.add(e.code);
-      const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code); if (n >= 0) this.select(n); else if (e.code === 'KeyQ') this.select(this.last); else if (e.code === 'KeyR') this.reload(); else if (e.code === 'KeyG') this.toss(); else if (e.code === 'KeyC') this.trySlide = true; else if (e.code === 'Space') this.jumpAt = performance.now();
+      const n = /^Digit[1-9]$/.test(e.code) ? e.code[5] - 1 : -1; if (n >= 0 && n < WEAPONS.length) this.select(n); else if (e.code === 'KeyQ') this.select(this.last); else if (e.code === 'KeyR') this.reload(); else if (e.code === 'KeyG') this.toss(); else if (e.code === 'KeyC') this.trySlide = true; else if (e.code === 'Space') this.jumpAt = performance.now();
     });
     on(window, 'keyup', e => { this.keys.delete(e.code); if (e.code === 'Tab') set({ showScores: false }); }); on(window, 'blur', () => { this.keys.clear(); this.fire = this.aim = false; set({ showScores: false }); });
   }
@@ -92,7 +95,7 @@ export class Game {
   jump() { if (this.keys.delete('KeyC')) set({ low: false }); this.jumpAt = performance.now(); }
   /** Thumbs are less precise than a mouse: slow the view over an enemy and lean gently toward them while shooting. */
   assist(dt) {
-    if (!get().touch || !get().locked) { this.target = null; return; }
+    if (!get().locked) { this.target = null; return; }
     const e = this.eye();
     if (this.time > (this.seekAt || 0)) {
       this.seekAt = this.time + 0.08; this.target = null; let best = 1;
@@ -102,7 +105,7 @@ export class Game {
         const L = Math.hypot(dx, r.y + 1.2 - e.y, dz), h = raycast(e.x, e.y, e.z, dx / L, (r.y + 1.2 - e.y) / L, dz / L, L); if (!h) { best = off; this.target = r; }
       }
     }
-    const t = this.target; if (!t || !t.alive || !(this.fire || this.aim)) return; const dx = t.x - e.x, dz = t.z - e.z, k = Math.min(1, dt * 2.6); this.yaw = wrap(this.yaw + wrap(Math.atan2(-dx, -dz) - this.yaw) * k); this.pitch += (Math.atan2(t.y + 1.15 - e.y, Math.hypot(dx, dz)) - this.pitch) * k * 0.6;
+    const t = this.target; if (!get().touch || !t || !t.alive || !(this.fire || this.aim)) return; const dx = t.x - e.x, dz = t.z - e.z, k = Math.min(1, dt * 2.6); this.yaw = wrap(this.yaw + wrap(Math.atan2(-dx, -dz) - this.yaw) * k); this.pitch += (Math.atan2(t.y + 1.15 - e.y, Math.hypot(dx, dz)) - this.pitch) * k * 0.6;
   }
   /** True when the crosshair is on an enemy (for the auto-fire option). */
   onTarget() { const r = this.target; if (!r || !r.alive) return false; const e = this.eye(), c = Math.cos(this.pitch), h = rayPlayer(e.x, e.y, e.z, -Math.sin(this.yaw) * c, Math.sin(this.pitch), -Math.cos(this.yaw) * c, r, r.flags & (F.crouch | F.slide) ? MOVE.crouch : MOVE.stand, r.yaw); return !!h; }
@@ -245,7 +248,7 @@ export class Game {
   }
   hud(S) {
     const now = net.now(), left = Math.max(0, Math.ceil((this.endAt - Math.max(now, this.goAt)) / 1000)), count = Math.max(0, Math.ceil((this.goAt - now) / 1000)); if (count !== this.countN) { if (count > 0 && count <= 3) audio.play('beep', { vary: 0 }); if (count === 0 && this.countN < 9) { audio.play('go', { vary: 0 }); this.banner('FIGHT', S.limit ? `First to ${S.limit} kills` : 'Most kills wins'); } this.countN = count; } if (left <= 10 && left > 0 && left !== S.clock && !count) audio.play('beep', { vary: 0, gain: 0.5 }); set({ clock: left, count });
-    const c = this.ui.cross; if (c) { const px = Math.tan(this.spread()) / Math.tan(this.cam.fov * Math.PI / 360) * innerHeight / 2; c.style.setProperty('--gap', clamp(px, 3, 90).toFixed(1) + 'px'); c.style.opacity = this.alive && S.locked && !this.reloading ? clamp(1 - this.vm.ads * 2.2, 0, 1) * (this.vm.sprint > 0.5 ? 0.3 : 1) : 0; } if ((this.mm = (this.mm || 0) + 1) % 2 === 0) this.minimap();
+    const c = this.ui.cross; if (c) { c.classList.toggle('hot', this.alive && this.onTarget()); const px = Math.tan(this.spread()) / Math.tan(this.cam.fov * Math.PI / 360) * innerHeight / 2; c.style.setProperty('--gap', clamp(px, 3, 90).toFixed(1) + 'px'); c.style.opacity = this.alive && S.locked && !this.reloading ? clamp(1 - this.vm.ads * 2.2, 0, 1) * (this.vm.sprint > 0.5 ? 0.3 : 1) : 0; } if ((this.mm = (this.mm || 0) + 1) % 2 === 0) this.minimap();
   }
   minimapBase() { const c = this.map = document.createElement('canvas'), k = 6; c.width = ARENA.x * 2 * k + 20; c.height = ARENA.z * 2 * k + 20; const g = c.getContext('2d'); g.translate(c.width / 2, c.height / 2); g.scale(k, k); g.fillStyle = 'rgba(226,214,190,.13)'; g.fillRect(-ARENA.x, -ARENA.z, ARENA.x * 2, ARENA.z * 2); for (const b of [...boxes].sort((a, q) => a.y1 - q.y1)) { if (b.clip || b.m === 'rail' || (b.m === 'steel' && b.y0 > 4)) continue; g.fillStyle = b.m === 'grate' ? 'rgba(200,180,140,.25)' : b.y1 > 2 ? 'rgba(238,228,208,.62)' : 'rgba(238,228,208,.34)'; g.fillRect(b.x0, b.z0, b.w, b.d); } }
   minimap() {

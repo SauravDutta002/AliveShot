@@ -7,12 +7,13 @@ function serverUrl() {
   const ws = location.protocol === 'https:' ? 'wss://' : 'ws://';
   return ws + location.host + (import.meta.env.DEV ? '/ws' : '');
 }
+export const apiUrl = () => (import.meta.env.VITE_SERVER_URL ? serverUrl().replace(/^ws/, 'http') : '');
 class Net {
-  constructor() { this.on = () => {}; this.queue = []; this.offset = 0; this.best = Infinity; this.rtt = 0; this.tries = 0; }
+  constructor() { this.on = () => {}; this.opened = () => {}; this.queue = []; this.offset = 0; this.best = Infinity; this.rtt = 0; this.tries = 0; }
   connect() {
     set({ conn: this.tries ? 'waking' : 'connecting' });
     const ws = this.ws = new WebSocket(serverUrl());
-    ws.onopen = () => { this.tries = 0; this.best = Infinity; set({ conn: 'open' }); this.queue.splice(0).forEach(m => this.send(m)); this.ping(); };
+    ws.onopen = () => { this.tries = 0; this.best = Infinity; set({ conn: 'open' }); this.opened(); this.queue.splice(0).forEach(m => this.send(m)); this.ping(); };
     ws.onmessage = e => {
       const m = JSON.parse(e.data);
       if (m.t === 'pong') {

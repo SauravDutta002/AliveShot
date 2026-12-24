@@ -3,12 +3,13 @@ import { useStore, set } from '../store.js';
 import { net } from '../net.js';
 import { goFullscreen } from '../device.js';
 import { audio } from '../game/audio.js';
+import Account from './Account.jsx';
 import Settings, { Controls } from './Settings.jsx';
 
 const invited = (new URLSearchParams(location.search).get('room') || '').toUpperCase().slice(0, 5);
 
 export default function Menu() {
-  const name = useStore(s => s.name), conn = useStore(s => s.conn), error = useStore(s => s.error);
+  const name = useStore(s => s.name), conn = useStore(s => s.conn), error = useStore(s => s.error), user = useStore(s => s.user);
   const [code, setCode] = useState(invited), [tab, setTab] = useState(null), [busy, setBusy] = useState(false);
   const waiting = busy && !error;
   const go = m => { audio.init(); goFullscreen(); setBusy(true); net.request({ ...m, name: name || 'Player' }); };
@@ -29,9 +30,9 @@ export default function Menu() {
         {invited ? <>{joinForm}{create}</> : <>{create}{joinForm}</>}
         <button className="btn quiet" disabled={waiting} onClick={() => go({ t: 'create', quick: true })}>Play now against bots</button>
         <p className={'status' + (error ? ' bad' : '')} role="status">{error || (conn === 'waking' ? 'Reaching the game server. A sleeping server can take up to a minute to wake.' : conn === 'connecting' ? 'Connecting…' : waiting ? 'Joining…' : '')}</p>
-        <nav>{[['keys', 'Controls'], ['set', 'Settings']].map(([k, l]) => <button key={k} aria-expanded={tab === k} onClick={() => setTab(tab === k ? null : k)}>{l}</button>)}</nav>
+        <nav>{[['acct', user ? user.name : 'Log in'], ['keys', 'Controls'], ['set', 'Settings']].map(([k, l]) => <button key={k} aria-expanded={tab === k} onClick={() => setTab(tab === k ? null : k)}>{l}</button>)}</nav>
       </section>
-      {tab && <aside className="panel side"><h2>{tab === 'keys' ? 'Controls' : 'Settings'}</h2>{tab === 'keys' ? <Controls /> : <Settings />}</aside>}
+      {tab && <aside className="panel side"><h2>{{ keys: 'Controls', set: 'Settings', acct: 'Account' }[tab]}</h2>{tab === 'acct' ? <Account /> : tab === 'keys' ? <Controls /> : <Settings />}</aside>}
     </main>
   );
 }

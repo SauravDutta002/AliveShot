@@ -76,7 +76,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 
 export function resetBot(p) {
   p.ai = { look: 0, target: null, react: 0, seen: 0, path: null, i: 0, repath: 0, strafe: 1, strafeT: 0, ex: 0, ey: 0, errT: 0, burst: 0, rest: 0, stuck: 0, lx: p.x, lz: p.z, last: null, nade: rnd(4, 14) };
-  p.w = [0, 0, 1, 1, 2, 3][Math.floor(Math.random() * 6)];
+  p.w = [0, 0, 1, 1, 2, 3, 4, 4, 5][Math.floor(Math.random() * 9)];
 }
 
 export function thinkBot(room, p, now, dt) {
@@ -117,7 +117,7 @@ export function thinkBot(room, p, now, dt) {
     wantYaw = Math.atan2(-dx, -dz) + ai.ex;
     wantPitch = Math.atan2(t.y + 1.15 - eye, dist) + ai.ey;
     if (now > ai.strafeT) { ai.strafeT = now + rnd(450, 1300); ai.strafe = [-1, 1, 0][Math.floor(Math.random() * 3)]; }
-    const fx = dx / dist, fz = dz / dist, ideal = [16, 8, 30, 12][p.w];
+    const fx = dx / dist, fz = dz / dist, ideal = [16, 8, 30, 12, 18, 6][p.w];
     const adv = dist > ideal * 1.4 ? 0.8 : dist < ideal * 0.5 ? -0.6 : 0;
     mx = fx * adv - fz * ai.strafe; mz = fz * adv + fx * ai.strafe;
     speed *= 0.72;

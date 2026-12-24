@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore, set } from './store.js';
 import { net } from './net.js';
+import { hello, refreshAccount } from './account.js';
+import Admin from './ui/Admin.jsx';
+import TouchEditor from './ui/TouchEditor.jsx';
 import Menu from './ui/Menu.jsx';
 import Lobby from './ui/Lobby.jsx';
 import Hud from './ui/Hud.jsx';
@@ -8,10 +11,12 @@ import End from './ui/End.jsx';
 
 export default function App() {
   const canvas = useRef(null), [game, setGame] = useState(null), [fail, setFail] = useState('');
-  const phase = useStore(s => s.phase);
+  const phase = useStore(s => s.phase), admin = useStore(s => s.admin && s.user?.admin), editing = useStore(s => s.editing);
+  useEffect(() => { if (phase === 'menu' || phase === 'end') { const t = setTimeout(refreshAccount, 1500); return () => clearTimeout(t); } }, [phase]);
 
   useEffect(() => {
     let g, dead = false;
+    net.opened = () => { net.send(hello()); refreshAccount(); };
     net.connect();
     (async () => {
       // stencils on the containers use the web font, so wait for it (but not forever)
@@ -31,10 +36,12 @@ export default function App() {
     <>
       <canvas ref={canvas} className="stage" />
       {!game && <div className="loading"><b>ALIVESHOT</b><p role="status">{fail || 'Loading the harbor…'}</p></div>}
-      {game && phase === 'menu' && <Menu />}
+      {game && phase === 'menu' && !admin && <Menu />}
       {game && phase === 'lobby' && <Lobby game={game} />}
       {game && phase === 'play' && <Hud game={game} />}
       {game && phase === 'end' && <End game={game} />}
+      {admin && phase === 'menu' && <Admin />}
+      {editing && <TouchEditor />}
     </>
   );
 }

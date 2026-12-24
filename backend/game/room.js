@@ -12,7 +12,8 @@ let nextId = 1;
 export const cleanName = n => String(n ?? '').replace(/[^\p{L}\p{N} _\-.]/gu, '').trim().slice(0, 14) || 'Player';
 
 export class Room {
-  constructor(code, onEmpty) {
+  constructor(code, onEmpty, hooks = {}) {
+    this.hooks = hooks;
     this.code = code; this.onEmpty = onEmpty;
     this.players = new Map();
     this.opt = { ...DEFAULTS };
@@ -58,12 +59,13 @@ export class Room {
     this.fillBots(); this.castLobby();
     if (this.state !== 'lobby') {
       this.send(p, this.startMsg());
-      if (this.state === 'play') this.spawn(p);
+      if (this.state === 'play') { p.since = performance.now(); this.hooks.started?.(this); this.spawn(p); }
       else this.send(p, this.endMsg);
     }
     return p;
   }
   leave(p) {
+    if (this.state === 'play') this.saveStats(p, false, false);
     this.players.delete(p.id);
     const h = this.humans;
     if (!h.length) { this.closed = true; clearTimeout(this.timer); this.onEmpty(this); return; }
@@ -97,7 +99,8 @@ export class Room {
     this.goAt = now + RULES.countdown * 1000; this.endAt = this.goAt + this.opt.minutes * 60000;
     this.picks.fill(0);
     this.fillBots();
-    for (const p of this.players.values()) Object.assign(p, { kills: 0, deaths: 0, assists: 0, streak: 0, multi: 0, alive: false });
+    for (const p of this.players.values()) Object.assign(p, { kills: 0, deaths: 0, assists: 0, streak: 0, multi: 0, alive: false, since: 0 });
+    this.hooks.started?.(this);
     this.castLobby();
     this.cast(this.startMsg());
     for (const p of this.players.values()) this.spawn(p);
@@ -108,9 +111,13 @@ export class Room {
     const win = a === b ? -1 : a > b ? 0 : 1;
     const mvp = all.sort((p, q) => q.kills - p.kills || p.deaths - q.deaths || q.assists - p.assists)[0];
     this.state = 'end'; this.nades = [];
+    for (const p of this.humans) this.saveStats(p, true, p.team === win);
+    this.hooks.ended?.(this, Math.round((performance.now() - this.goAt) / 1000));
     this.endMsg = { t: 'end', win, score: this.score, mvp: mvp && mvp.kills ? mvp.id : 0, stats: this.stats() };
     this.cast(this.endMsg); this.castLobby();
   }
+  /** Accounts keep their kills even if they leave early; matches and wins need the final whistle. */
+  saveStats(p, finished, won) { if (p.ws) this.hooks.stats?.(p, { finished, won, seconds: Math.max(0, Math.round((performance.now() - Math.max(this.goAt, p.since || 0)) / 1000)) }); }
   toLobby() { this.state = 'lobby'; this.castLobby(); }
 
   spawn(p) {

@@ -1,0 +1,60 @@
+// Small JSON API next to the WebSocket: accounts and the admin panel.
+import { dbReady, q } from './db.js';
+import { register, login, google, fromToken, logout, isAdmin, view, UserError } from './accounts.js';
+
+const tries = new Map(); // address -> recent attempts; slows down password guessing
+setInterval(() => tries.clear(), 5 * 60000).unref();
+const address = req => (process.env.RENDER && req.headers['cf-connecting-ip']) || req.socket.remoteAddress;
+function limit(req) { const k = address(req), n = (tries.get(k) || 0) + 1; tries.set(k, n); if (n > 25) throw new UserError('Too many attempts. Wait a few minutes and try again.', 429); }
+
+function body(req) {
+  return new Promise((ok, no) => {
+    let s = '';
+    req.setEncoding('utf8');
+    req.on('data', d => { s += d; if (s.length > 6000) { no(new UserError('Request too large.', 413)); req.destroy(); } });
+    req.on('end', () => { try { const v = JSON.parse(s || '{}'); if (!v || typeof v !== 'object') throw 0; ok(v); } catch { no(new UserError('Bad request.')); } });
+    req.on('error', no);
+  });
+}
+const bearer = req => (req.headers.authorization || '').replace(/^Bearer /, '');
+
+/** live() describes what is happening on the server right now. Returns true if the request was for the API. */
+export function handleApi(req, res, url, origins, live) {
+  if (!url.startsWith('/api/')) return false;
+  const origin = req.headers.origin, allow = !origins.length ? '*' : origins.includes(origin) ? origin : null;
+  const head = { 'content-type': 'application/json', 'cache-control': 'no-store', vary: 'origin' };
+  if (allow) Object.assign(head, { 'access-control-allow-origin': allow, 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST', 'access-control-max-age': '86400' });
+  const send = (status, v) => { res.writeHead(status, head); res.end(v === undefined ? '' : JSON.stringify(v)); };
+  if (req.method === 'OPTIONS') { send(204); return true; }
+  (async () => {
+    const route = `${req.method} ${url}`;
+    if (route === 'GET /api/config') return send(200, { accounts: dbReady(), google: dbReady() ? process.env.GOOGLE_CLIENT_ID || null : null });
+    if (!dbReady()) throw new UserError('Accounts are not available right now. You can still play as a guest.', 503);
+    if (route === 'POST /api/register') { limit(req); return send(200, await register(await body(req))); }
+    if (route === 'POST /api/login') { limit(req); return send(200, await login(await body(req))); }
+    if (route === 'POST /api/google') { limit(req); return send(200, await google(await body(req))); }
+    if (route === 'POST /api/logout') { await logout(bearer(req)); return send(200, {}); }
+    const user = await fromToken(bearer(req));
+    if (!user) throw new UserError('Please log in again.', 401);
+    if (route === 'GET /api/me') return send(200, { user: view(user) });
+    if (route === 'GET /api/admin') { if (!isAdmin(user)) throw new UserError('This account is not an admin.', 403); return send(200, await adminData(req, live())); }
+    throw new UserError('Not found.', 404);
+  })().catch(e => { if (!(e instanceof UserError)) console.error('api', url, e.message); send(e.status || 500, { error: e instanceof UserError ? e.message : 'Something went wrong on the server. Please try again.' }); });
+  return true;
+}
+
+async function adminData(req, live) {
+  let tz = new URL(req.url, 'http://x').searchParams.get('tz') || 'UTC';
+  try { new Intl.DateTimeFormat('en', { timeZone: tz }); } catch { tz = 'UTC'; }
+  const [days, totals, peaks, accounts] = await Promise.all([
+    q(`with d as (select generate_series((now() at time zone $1)::date - 13, (now() at time zone $1)::date, interval '1 day')::date as day),
+       v as (select (hour at time zone $1)::date as day, count(distinct visitor)::int visitors, (count(distinct visitor) filter (where played))::int players from visits where hour > now() - interval '15 days' group by 1),
+       m as (select (ended_at at time zone $1)::date as day, count(*)::int matches from matches where ended_at > now() - interval '15 days' group by 1)
+       select to_char(d.day, 'YYYY-MM-DD') as day, coalesce(players, 0) players, coalesce(visitors, 0) visitors, coalesce(matches, 0) matches from d left join v using (day) left join m using (day) order by d.day`, [tz]),
+    q(`select (select count(*)::int from users) accounts, (select count(*)::int from matches) matches, (select count(distinct visitor)::int from visits where played) players`),
+    q(`select coalesce(max(playing), 0)::int peak, coalesce(max(playing) filter (where at >= date_trunc('day', now() at time zone $1) at time zone $1), 0)::int today from samples`, [tz]),
+    q(`select username as name, case when google_sub is null then 'Password' else 'Google' end as via, kills, deaths, wins, matches, play_seconds as seconds, created_at as created, last_seen as seen from users order by last_seen desc limit 100`),
+  ]);
+  const now = live.playing; // samples are taken once a minute, so include this moment
+  return { live, days: days.rows, totals: totals.rows[0], peak: { ever: Math.max(now, peaks.rows[0].peak), today: Math.max(now, peaks.rows[0].today) }, accounts: accounts.rows };
+}

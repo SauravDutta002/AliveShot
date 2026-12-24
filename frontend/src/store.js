@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from 'react';
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem('aliveshot') || '{}'); } catch { return {}; } })();
-export const DEFAULT_SETTINGS = { sens: 1, fov: 82, vol: 0.7, quality: 'auto', fps: false, touchSens: 1, autofire: false };
+export const DEFAULT_SETTINGS = { sens: 1, fov: 82, vol: 0.7, quality: 'auto', fps: false, touchSens: 1, autofire: false, layout: {}, btnOpacity: 0.85, cross: 'cross', crossColor: '#ffffff', crossSize: 1 };
 
 let state = {
   conn: 'connecting', lan: null, ready: false, error: '', name: saved.name || '', settings: { ...DEFAULT_SETTINGS, ...saved.settings },
   touch: matchMedia('(pointer: coarse)').matches, aiming: false, low: false,
+  user: null, config: null, admin: false, editing: false,
   me: 0, lobby: null, phase: 'menu', // menu | lobby | play | end
   locked: false, chatOpen: false, showScores: false, showSettings: false,
   hp: 100, mag: 30, res: 120, w: 0, nades: 2, reloading: 0, scoped: false, dead: null, protect: false,

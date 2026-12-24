@@ -37,7 +37,7 @@ const CYCLE = {
   right: [[0, 'grip'], [0.22, 'bolt'], [0.33, 'bolt', -0.015, 0.06, 0], [0.5, 'bolt', -0.015, 0.06, 0.085], [0.66, 'bolt', -0.015, 0.06, 0], [0.76, 'bolt'], [1, 'grip']],
   turn: [[0.22, 0, 0], [0.33, 1.1, 0], [0.5, 1.1, 0.085], [0.66, 1.1, 0], [0.76, 0, 0]],
 };
-const HIP = [V(0.115, -0.165, -0.33), V(0.11, -0.16, -0.31), V(0.125, -0.175, -0.32), V(0.085, -0.135, -0.38)];
+const HIP = [V(0.115, -0.165, -0.33), V(0.11, -0.16, -0.31), V(0.125, -0.175, -0.32), V(0.085, -0.135, -0.38), V(0.115, -0.165, -0.33), V(0.1, -0.15, -0.34)];
 
 function buildHand(side, sleeve) {
   const g = [], box = (hex, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => { const q = tint(new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h, d) * 0.38), hex); q.applyMatrix4(new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), V(1, 1, 1))); g.push(q); };
@@ -80,10 +80,10 @@ export class ViewModel {
   get busy() { return this.swap < 0.85 || this.throwT < 0.7; }
   startReload(w, mag) { this.reload = { t: 0, d: reloadTime(w, mag), rack: mag === 0, s: {} }; this.cycle = null; }
   fire(w) {
-    const g = [1, 0.7, 2.6, 1.5][w], a = 1 - this.ads * 0.55;
+    const g = [1, 0.7, 2.6, 1.5, 0.85, 0.62][w], a = 1 - this.ads * 0.55;
     this.kv.z += 1.15 * g * a; this.kv.y += 0.1 * g * a; this.rv.x += 3.1 * g * a * (w === 0 ? 0.7 : 1); this.rv.z += (Math.random() - 0.5) * 3 * g * a; this.rv.y += (Math.random() - 0.5) * 1.6 * g * a;
-    this.slide = 1; this.fl = w === 1 ? 0.028 : 0.045;
-    const p = this.guns[w].points.muzzle, s = [0.34, 0.16, 0.55, 0.26][w] * (0.8 + Math.random() * 0.5) * (1 - this.ads * 0.35);
+    this.slide = 1; this.fl = w === 1 || w === 5 ? 0.028 : 0.045;
+    const p = this.guns[w].points.muzzle, s = [0.34, 0.16, 0.55, 0.26, 0.32, 0.26][w] * (0.8 + Math.random() * 0.5) * (1 - this.ads * 0.35);
     this.flash.position.copy(p); this.flash.position.z -= 0.02; this.flash.scale.setScalar(s); this.flash.rotation.z = Math.random() * 6.3;
     if (w === 2) this.cycle = { t: -0.28, d: 0.82 };
   }

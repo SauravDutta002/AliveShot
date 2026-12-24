@@ -111,7 +111,40 @@ function pistol() {
   b.part = 'mag'; b.box('metal', MID, 0.022, 0.09, 0.03, 0, -0.03, 0.005, -0.24).box('poly', BLK, 0.03, 0.01, 0.046, 0, -0.084, 0.018, -0.24);
   return b.build({ grip: V(0, -0.03, 0.006), hold: V(-0.012, -0.036, 0), mag: V(0, -0.09, 0.02), bolt: V(-0.02, 0.066, 0.01), muzzle: V(0, 0.062, -0.17), eject: V(0.02, 0.07, -0.045), sight: V(0, 0.0845, 0.2), butt: V(0, 0, 0.05) });
 }
-export const buildGun = [ar, smg, sniper, pistol];
+function m416() {
+  const b = new Builder(), G = 0x2b2e31;
+  b.box('metal', G, 0.047, 0.06, 0.225, 0, 0.076, -0.07).box('metal', BLK, 0.044, 0.05, 0.18, 0, 0.032, -0.06).box('poly', BLK, 0.036, 0.11, 0.052, 0, -0.035, 0.012, -0.3);
+  b.box('metal', BLK, 0.012, 0.007, 0.075, 0, -0.022, -0.05).box('metal', MID, 0.008, 0.03, 0.008, 0, 0, -0.045, 0.3);
+  b.box('metal', G, 0.044, 0.05, 0.235, 0, 0.078, -0.3);                                                             // quad-rail handguard
+  for (let i = 0; i < 9; i++) { for (const s of [-1, 1]) b.box('metal', BLK, 0.009, 0.019, 0.011, s * 0.0245, 0.078, -0.2 - i * 0.025); b.box('metal', BLK, 0.02, 0.008, 0.011, 0, 0.05, -0.2 - i * 0.025); }
+  for (let i = 0; i < 17; i++) b.box('metal', BLK, 0.024, 0.007, 0.009, 0, 0.111, 0.02 - i * 0.026); b.box('metal', BLK, 0.02, 0.006, 0.44, 0, 0.107, -0.19);
+  b.cyl('metal', DK, 0.0095, 0.17, 0, 0.078, -0.5).cyl('metal', BLK, 0.014, 0.055, 0, 0.078, -0.585).cyl('metal', MID, 0.0165, 0.014, 0, 0.078, -0.44); for (const s of [-1, 0, 1]) b.box('metal', 0x050505, 0.004, 0.031, 0.03, s * 0.007, 0.078, -0.592);
+  b.box('metal', BLK, 0.008, 0.045, 0.012, 0, 0.13, -0.405).box('metal', BLK, 0.026, 0.012, 0.016, 0, 0.114, -0.405);                                            // front sight
+  b.cyl('poly', BLK, 0.0165, 0.085, 0, 0.012, -0.29).box('poly', BLK, 0.034, 0.075, 0.034, 0, 0.012, -0.29);                                                      // vertical grip
+  b.cyl('metal', DK, 0.0165, 0.12, 0, 0.072, 0.095); for (let i = 0; i < 4; i++) b.cyl('metal', BLK, 0.0178, 0.006, 0, 0.072, 0.06 + i * 0.02);
+  b.box('poly', G, 0.05, 0.05, 0.12, 0, 0.066, 0.17).box('poly', G, 0.034, 0.105, 0.05, 0, 0.036, 0.215).box('poly', BLK, 0.038, 0.125, 0.016, 0, 0.032, 0.247).box('metal', MID, 0.003, 0.02, 0.06, 0.024, 0.08, -0.07);
+  // holographic sight: hooded window with a ring reticle
+  b.box('metal', BLK, 0.038, 0.018, 0.088, 0, 0.121, -0.075); for (const s of [-1, 1]) b.box('metal', BLK, 0.0045, 0.044, 0.034, s * 0.0215, 0.151, -0.09); b.box('metal', BLK, 0.0475, 0.0045, 0.034, 0, 0.1735, -0.09); b.box('metal', DK, 0.03, 0.008, 0.02, 0, 0.133, -0.045);
+  b.put('glow', tint(new THREE.RingGeometry(0.0062, 0.0069, 32), 0xff2a14), 0, 0.151, -0.08).put('glow', tint(new THREE.CircleGeometry(0.0007, 10), 0xff2a14), 0, 0.151, -0.08);
+  b.part = 'mag'; b.box('poly', 0x1c1e20, 0.027, 0.07, 0.06, 0, -0.026, -0.111, 0.06).box('poly', 0x1c1e20, 0.027, 0.065, 0.058, 0, -0.084, -0.119, 0.2).box('poly', BLK, 0.032, 0.013, 0.064, 0, -0.119, -0.127, 0.24); for (let i = 0; i < 4; i++) b.box('poly', MID, 0.0285, 0.004, 0.05, 0, -0.04 - i * 0.014, -0.113 - i * 0.003, 0.14);
+  b.part = 'bolt'; b.box('metal', MID, 0.05, 0.01, 0.022, 0, 0.1, 0.05).box('metal', MID, 0.012, 0.012, 0.018, -0.022, 0.1, 0.052);
+  return b.build({ grip: V(0, -0.03, 0.012), hold: V(0, 0.03, -0.29), mag: V(0, -0.08, -0.118), bolt: V(-0.03, 0.1, 0.05), muzzle: V(0, 0.078, -0.615), eject: V(0.03, 0.08, -0.07), sight: V(0, 0.151, 0.14), butt: V(0, 0.04, 0.245) });
+}
+function uzi() {
+  const b = new Builder(), S = 0x2a2c2e;
+  b.box('metal', S, 0.047, 0.06, 0.27, 0, 0.068, -0.045).box('metal', BLK, 0.049, 0.012, 0.272, 0, 0.044, -0.045);                                                  // stamped receiver
+  for (const z of [-0.12, -0.06, 0.0]) for (const s of [-1, 1]) b.box('metal', BLK, 0.003, 0.03, 0.008, s * 0.0238, 0.07, z);
+  b.box('poly', BLK, 0.036, 0.115, 0.054, 0, -0.025, 0).box('poly', 0x5a3a22, 0.04, 0.075, 0.044, 0, -0.03, 0.001).box('metal', BLK, 0.012, 0.007, 0.07, 0, -0.012, -0.058).box('metal', BLK, 0.012, 0.045, 0.006, 0, 0.012, -0.094).box('metal', MID, 0.008, 0.028, 0.008, 0, 0.008, -0.048, 0.3);
+  b.box('poly', 0x5a3a22, 0.046, 0.046, 0.1, 0, 0.028, -0.145); for (let i = 0; i < 4; i++) b.box('poly', 0x3c2615, 0.048, 0.034, 0.005, 0, 0.026, -0.115 - i * 0.02); // wooden fore-end
+  b.cyl('metal', MID, 0.017, 0.03, 0, 0.07, -0.192).cyl('metal', DK, 0.009, 0.1, 0, 0.07, -0.24);
+  for (const s of [-1, 1]) { b.box('metal', BLK, 0.005, 0.02, 0.012, s * 0.0135, 0.107, -0.165).box('metal', BLK, 0.005, 0.02, 0.012, s * 0.0135, 0.107, 0.07); } b.box('metal', BLK, 0.0025, 0.014, 0.004, 0, 0.105, -0.165).box('metal', BLK, 0.022, 0.006, 0.004, 0, 0.1, 0.07);
+  b.put('glow', tint(new THREE.CircleGeometry(0.0013, 10), 0xffb040), 0, 0.111, -0.1625); for (const s of [-1, 1]) b.put('glow', tint(new THREE.CircleGeometry(0.0012, 10), 0x7dffa0), s * 0.0075, 0.111, 0.0765);
+  for (const s of [-1, 1]) b.box('metal', BLK, 0.005, 0.008, 0.12, s * 0.017, 0.045, 0.145); b.box('metal', BLK, 0.042, 0.075, 0.009, 0, 0.022, 0.205);                    // folding stock
+  b.part = 'mag'; b.box('metal', DK, 0.022, 0.15, 0.036, 0, -0.085, 0).box('metal', BLK, 0.027, 0.01, 0.042, 0, -0.16, 0);
+  b.part = 'bolt'; b.box('metal', MID, 0.022, 0.011, 0.016, -0.033, 0.082, -0.06);
+  return b.build({ grip: V(0, -0.03, 0.002), hold: V(0, 0.015, -0.145), mag: V(0, -0.13, 0), bolt: V(-0.045, 0.082, -0.06), muzzle: V(0, 0.07, -0.29), eject: V(0.028, 0.08, -0.03), sight: V(0, 0.111, 0.19), butt: V(0, 0.03, 0.2) });
+}
+export const buildGun = [ar, smg, sniper, pistol, m416, uzi];
 
 export function buildNade() {
   const b = new Builder();

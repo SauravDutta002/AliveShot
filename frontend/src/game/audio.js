@@ -27,6 +27,8 @@ export const audio = {
       smg: shot({ len: 0.5, crack: 0.45, body: 1.15, bodyF: 1050, thump: 0.6, f0: 230, f1: 80, tail: 0.14, tailF: 700, tailD: 11, drive: 1.25 }),
       sniper: shot({ len: 1.9, crack: 1.6, body: 1.5, bodyF: 1300, thump: 1.5, f0: 150, f1: 34, tail: 0.75, tailF: 620, tailD: 2.6, drive: 2.1 }),
       pistol: shot({ len: 0.7, crack: 1.2, body: 0.9, bodyF: 2100, thump: 0.7, f0: 240, f1: 70, tail: 0.22, tailF: 1200, tailD: 9, drive: 1.35 }),
+      m416: shot({ crack: 1.25, body: 1.0, bodyF: 1750, thump: 0.85, f0: 215, f1: 60, tail: 0.26, tailF: 1050, tailD: 8, drive: 1.45 }),
+      uzi: shot({ len: 0.45, crack: 0.85, body: 1.0, bodyF: 1500, thump: 0.6, f0: 260, f1: 90, tail: 0.14, tailF: 950, tailD: 13, drive: 1.25 }),
       boom: (() => { const l = lp(420), l2 = lp(1600); let p = 0; return render(2.6, t => { p += (28 + 90 * Math.exp(-t * 9)) * 6.283 / SR; return clip(2.4 * (l(N()) * 3 * Math.exp(-t * 2.6) + l2(N()) * 1.6 * Math.exp(-t * 9) + Math.sin(p) * 1.2 * Math.exp(-t * 3.5))) * 0.95 * Math.min(1, (2.6 - t) * 4); }); })(),
       out: clicks(0.25, [[0, 0.9, 900, 5200, 70, 1700], [0.07, 0.5, 500, 2600, 45]]), in: clicks(0.28, [[0, 0.5, 700, 3000, 50], [0.06, 1.3, 600, 5200, 55, 1250]]), rack: clicks(0.36, [[0, 0.9, 1000, 6000, 42, 2100], [0.13, 1.35, 700, 6500, 48, 1500]]), dry: clicks(0.1, [[0, 0.7, 1800, 7000, 110, 3100]]), swap: clicks(0.25, [[0, 0.35, 300, 1700, 28], [0.09, 0.55, 700, 3800, 60]]),
       step: clicks(0.16, [[0, 1.1, 60, 520, 38], [0.035, 0.35, 400, 2100, 55]]), land: clicks(0.3, [[0, 1.8, 40, 380, 22], [0.03, 0.5, 300, 1500, 40]]), slide: (() => { const l = lp(1500), h = hp(260); return render(0.75, t => h(l(N())) * 1.1 * Math.exp(-t * 3.4) * Math.min(1, t * 40) * Math.min(1, (0.75 - t) * 10)); })(),

@@ -32,7 +32,7 @@ export class Effects {
   constructor(scene, T) {
     this.scene = scene; this.spark = new Particles(scene, 700, T.glow, true); this.smoke = new Particles(scene, 420, T.smoke, false);
     // tracers
-    const tg = new THREE.CylinderGeometry(0.011, 0.011, 1, 5, 1, true); tg.rotateX(Math.PI / 2); this.tr = Array.from({ length: 40 }, () => { const m = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3, 1.3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); m.visible = false; scene.add(m); return { m, t: 0 }; }); this.ti = 0;
+    const tg = new THREE.CylinderGeometry(0.007, 0.007, 1, 5, 1, true); tg.rotateX(Math.PI / 2); this.tr = Array.from({ length: 40 }, () => { const m = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3, 1.3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); m.visible = false; scene.add(m); return { m, t: 0 }; }); this.ti = 0;
     // bullet holes and shells
     this.holes = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.13, 0.13), new THREE.MeshStandardMaterial({ map: T.hole, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, roughness: 1 }), 220); this.hi = 0;
     const sg = new THREE.CylinderGeometry(0.0055, 0.0055, 0.026, 7); this.shells = new THREE.InstancedMesh(sg, new THREE.MeshStandardMaterial({ color: 0xd8a848, metalness: 0.9, roughness: 0.3 }), 60); this.sh = Array.from({ length: 60 }, () => ({ life: 0 })); this.si = 0;
@@ -42,7 +42,7 @@ export class Effects {
     this.lights = [0].map(() => { const l = new THREE.PointLight(0xffa24a, 0, 14, 1.7); scene.add(l); return { l, k: 0, d: 20 }; }); this.nades = new Map(); this.nadeModel = flatten(buildNade()); this.shake = 0; this.o = new THREE.Object3D(); this.cam = new THREE.Vector3();
   }
   light(p, power, decay, boom) { const L = this.lights[0]; if (!boom && L.k > power * 1.5) return; L.l.position.copy(p); L.k = power; L.d = decay; }
-  muzzle(p, w, own) { if (!own) { const f = this.fl[this.fi = (this.fi + 1) % 10]; f.s.position.copy(p); f.s.scale.setScalar([0.75, 0.4, 1.2, 0.55][w] * r(0.8, 1.2)); f.s.material.rotation = r(0, 6); f.s.visible = true; f.t = 0.045; } this.light(p, w === 1 ? 6 : 16, 26); for (let i = 0; i < (w === 2 ? 5 : 1); i++) this.smoke.emit(p.x, p.y, p.z, r(-0.3, 0.3), r(0.1, 0.5), r(-0.3, 0.3), r(0.4, 0.9), 0.08, 0.7, [0.75, 0.7, 0.65], 0.1, -0.2, 2); }
+  muzzle(p, w, own) { if (!own) { const f = this.fl[this.fi = (this.fi + 1) % 10]; f.s.position.copy(p); f.s.scale.setScalar([0.75, 0.4, 1.2, 0.55, 0.7, 0.55][w] * r(0.8, 1.2)); f.s.material.rotation = r(0, 6); f.s.visible = true; f.t = 0.045; } this.light(p, w === 1 ? 6 : 16, 26); for (let i = 0; i < (w === 2 ? 5 : 1); i++) this.smoke.emit(p.x, p.y, p.z, r(-0.3, 0.3), r(0.1, 0.5), r(-0.3, 0.3), r(0.4, 0.9), 0.08, 0.7, [0.75, 0.7, 0.65], 0.1, -0.2, 2); }
   tracer(a, b) { const L = a.distanceTo(b); if (L < 2) return; const t = this.tr[this.ti = (this.ti + 1) % 40]; t.a = a.clone(); t.dir = b.clone().sub(a).normalize(); t.L = L; t.t = 0; t.on = true; t.m.lookAt(b); t.m.position.copy(a); t.m.lookAt(b); }
   impact(p, n, box) {
     const k = box ? box.m : 'concrete', c = DUSTC[k] || DUSTC.concrete, metal = METAL.has(k), [nx, ny, nz] = n;

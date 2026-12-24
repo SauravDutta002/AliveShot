@@ -13,7 +13,7 @@ export const MOVE = {
   gravity: 22, jump: 8.1, step: 0.46,
 };
 
-// Weapon index is the wire id. Keys 1-4 follow this order.
+// Weapon index is the wire id. Keys 1-6 follow this order.
 export const WEAPONS = [
   {
     id: 'ar', name: 'MX-4 CARBINE', cls: 'Assault rifle', auto: true, dmg: 26, head: 2, rpm: 660,
@@ -35,8 +35,18 @@ export const WEAPONS = [
     mag: 12, reserve: 60, reload: 1.5, near: 16, far: 40, min: 0.55,
     hip: 0.012, ads: 0.002, move: 0.01, adsTime: 0.13, adsFov: 62, recoil: [0.021, 0.006], speed: 1.1,
   },
+  {
+    id: 'm416', name: 'M416', cls: 'Assault rifle', auto: true, dmg: 23, head: 2, rpm: 750,
+    mag: 30, reserve: 150, reload: 2.1, near: 32, far: 70, min: 0.72,
+    hip: 0.02, ads: 0.0013, move: 0.017, adsTime: 0.19, adsFov: 48, recoil: [0.0094, 0.0036], speed: 1,
+  },
+  {
+    id: 'uzi', name: 'UZI', cls: 'Machine pistol', auto: true, dmg: 16, head: 1.6, rpm: 1150,
+    mag: 32, reserve: 160, reload: 1.6, near: 10, far: 28, min: 0.45,
+    hip: 0.02, ads: 0.0085, move: 0.006, adsTime: 0.12, adsFov: 64, recoil: [0.0078, 0.0075], speed: 1.12,
+  },
 ];
-export const GRENADE = 4; // kill-feed id for grenades
+export const GRENADE = WEAPONS.length; // kill-feed id for grenades
 
 // Topping up a half-full magazine skips the bolt pull, so it is quicker.
 export const reloadTime = (w, mag) => WEAPONS[w].reload * (mag > 0 ? 0.78 : 1);
