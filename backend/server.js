@@ -62,7 +62,7 @@ const playingNow = () => [...rooms.values()].filter(r => r.state === 'play').fla
 function live() {
   return {
     online: wss.clients.size, playing: playingNow().length, uptime: Math.round(process.uptime()),
-    rooms: [...rooms.values()].map(r => ({ code: r.code, state: r.state, score: r.score, bots: r.players.size - r.humans.length, left: r.state === 'play' ? Math.max(0, Math.round((r.endAt - performance.now()) / 1000)) : 0, players: r.humans.map(p => ({ name: p.name, team: p.team, account: !!p.ws.user, kills: p.kills, ping: p.ping })) })),
+    rooms: [...rooms.values()].map(r => ({ code: r.code, map: r.level.name, state: r.state, score: r.score, bots: r.players.size - r.humans.length, left: r.state === 'play' ? Math.max(0, Math.round((r.endAt - performance.now()) / 1000)) : 0, players: r.humans.map(p => ({ name: p.name, team: p.team, account: !!p.ws.user, kills: p.kills, ping: p.ping })) })),
   };
 }
 // only written while someone is playing, so an idle game lets the database sleep
@@ -98,7 +98,7 @@ wss.on('connection', ws => {
     if (m.t === 'create') {
       if (rooms.size >= MAX_ROOMS) return fail('The server is full right now. Try again in a few minutes.');
       leave();
-      room = new Room(newCode(), r => rooms.delete(r.code), hooks);
+      room = new Room(newCode(), r => rooms.delete(r.code), hooks, m.map);
       rooms.set(room.code, room);
       player = room.join(ws, m.name);
       if (m.quick) room.practice();

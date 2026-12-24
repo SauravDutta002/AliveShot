@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useStore } from '../store.js';
 import { net } from '../net.js';
 import { OPTIONS, TEAMS } from '../shared/config.js';
+import { MAPS } from '../shared/maps.js';
 import { Chat } from './Hud.jsx';
 
 export function inviteLink(code, lan) {
@@ -23,6 +24,7 @@ export function Invite({ code }) {
   );
 }
 const LABEL = {
+  map: ['Map', v => MAPS[v].name],
   minutes: ['Match time', v => v + ' min'], limit: ['Kill limit', v => (v ? v : 'None')], size: ['Fill teams with bots', v => (v ? `${v} v ${v}` : 'No bots')], skill: ['Bot skill', v => ['Easy', 'Normal', 'Hard'][v]],
 };
 export const emptySide = lobby => [0, 1].some(t => !lobby?.players.some(p => p.team === t));
@@ -47,7 +49,7 @@ export default function Lobby({ game }) {
         })}
         <section className="panel rules">
           <h2>Match</h2>
-          {Object.entries(LABEL).filter(([k]) => lobby.bots || (k !== 'size' && k !== 'skill')).map(([k, [label, f]]) => (
+          {Object.entries(LABEL).filter(([k]) => lobby.opt[k] !== undefined && (lobby.bots || (k !== 'size' && k !== 'skill'))).map(([k, [label, f]]) => (
             <div className="opt" key={k}><span id={'o-' + k}>{label}</span>
               {host ? <select aria-labelledby={'o-' + k} value={lobby.opt[k]} onChange={e => net.send({ t: 'opt', k, v: +e.target.value })}>{OPTIONS[k].map(v => <option key={v} value={v}>{f(v)}</option>)}</select> : <b>{f(lobby.opt[k])}</b>}</div>
           ))}

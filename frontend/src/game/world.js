@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { boxes, pickups, ARENA } from '../shared/map.js';
-import { makeTextures, decalAtlas } from './textures.js';
+import { harbor } from '../shared/harbor.js';
+import { decalAtlas } from './textures.js';
 
-export const SUN = new THREE.Vector3(-0.52, 0.5, -0.46).normalize();
+const SUN = new THREE.Vector3(-0.52, 0.5, -0.46).normalize();
 const V = THREE.Vector3;
 
 /** Collects quads and prisms into one buffer per material: the whole level is about a dozen draw calls. */
-class Bucket {
+export class Bucket {
   constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.i = []; }
   quad(a, b, c, d, n, uv, col, col2 = col) {
     const s = this.p.length / 3;
@@ -42,8 +42,8 @@ class Bucket {
     g.setIndex(this.i); return g;
   }
 }
-const rgb = hex => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
-const mat4 = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(new V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new V(sx, sy, sz));
+export const rgb = hex => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
+export const mat4 = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(new V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new V(sx, sy, sz));
 
 const skyShader = {
   vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
@@ -68,8 +68,52 @@ const skyShader = {
     }`,
 };
 
-export function buildWorld(renderer, scene) {
-  const T = makeTextures();
+/** Bakes a painted sky into a cube map, used as the background and for reflections. */
+export function bakeSky(renderer, shader, sun) {
+  const cube = new THREE.WebGLCubeRenderTarget(1024, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), sky = new THREE.Scene();
+  sky.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 32), new THREE.ShaderMaterial({ ...shader, uniforms: { sun: { value: sun } }, side: THREE.BackSide, toneMapped: false })));
+  new THREE.CubeCamera(0.1, 50, cube).update(renderer, sky);
+  return { background: cube.texture, env: new THREE.PMREMGenerator(renderer).fromCubemap(cube.texture).texture };
+}
+/** Adds the merged level geometry to the scene. Returns the depth-only copies. */
+export function addMeshes(scene, near, far, mats) {
+  // depth-only copies drawn first, so hidden surfaces never pay for lighting
+  const depth = [], depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false }), pre = m => { const d = new THREE.Mesh(m.geometry, depthOnly); d.renderOrder = -10; d.matrixAutoUpdate = false; scene.add(d); depth.push(d); };
+  for (const [set, close] of [[near, true], [far, false]]) for (const [k, b] of Object.entries(set)) {
+    if (!b.i.length) continue;
+    const mesh = new THREE.Mesh(b.build(), mats[k]); mesh.castShadow = close && k !== 'glow'; mesh.receiveShadow = close; mesh.matrixAutoUpdate = false; scene.add(mesh); pre(mesh);
+  }
+  return depth;
+}
+export function addPickups(scene, pickups) {
+  return pickups.map(k => {
+    const g = new THREE.Group(), hp = k.k === 'hp', col = hp ? 0x54d98c : 0xf2b63c;
+    const m = new THREE.MeshStandardMaterial({ color: hp ? 0xe9e6dc : 0x4d5838, roughness: 0.6 }), gl = new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(1.8) });
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.34, 0.34), m); b.castShadow = true; g.add(b);
+    if (hp) { for (const [w, h] of [[0.2, 0.06], [0.06, 0.2]]) { const q = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.36), gl); g.add(q); } }
+    else for (const dx of [-0.12, 0, 0.12]) { const q = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, 0.36), gl); q.position.x = dx; g.add(q); }
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.56, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.7, depthWrite: false })); ring.rotation.x = -Math.PI / 2;
+    const holder = new THREE.Group(); holder.position.set(k.x, k.y, k.z); ring.position.y = 0.02; g.position.y = 0.6; holder.add(g, ring); scene.add(holder);
+    holder.spin = g; return holder;
+  });
+}
+/** What every map shares: quality switches for its lights, materials and shadows. */
+export function controls(scene, sun, mats, lamps, depth) {
+  return {
+    /** Low quality: plain diffuse materials and no lamps. */
+    setCheap(on) {
+      if (on === !!this.cheap) return; this.cheap = on; lamps.forEach(l => { l.visible = !on; }); depth.forEach(d => { d.visible = !on; });
+      scene.children.forEach(m => {
+        if (!m.isMesh || !(m.material.isMeshStandardMaterial || m.userData.full) || !Object.values(mats).includes(m.userData.full || m.material)) return;
+        const f = m.userData.full ??= m.material; m.material = on ? f.userData.cheap ??= new THREE.MeshLambertMaterial({ map: f.map, aoMap: f.aoMap, color: f.color, vertexColors: f.vertexColors, envMap: null }) : f;
+      });
+    },
+    setShadow(size) { sun.shadow.mapSize.set(size, size); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } sun.castShadow = size > 0; },
+  };
+}
+
+export function buildHarbor(renderer, T) {
+  const { boxes, pickups } = harbor, scene = new THREE.Group();
   const std = (t, o = {}) => new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normalMap, roughnessMap: t.roughnessMap, vertexColors: true, metalness: 0, ...o });
   const mats = {
     container: std(T.container, { metalness: 0.25 }), concrete: std(T.concrete), panel: std(T.panel, { metalness: 0.2 }),
@@ -82,15 +126,7 @@ export function buildWorld(renderer, scene) {
   const decals = new Bucket();
 
   // ---- sky and light ----
-  const cube = new THREE.WebGLCubeRenderTarget(1024, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-  const skyScene = new THREE.Scene();
-  skyScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 32), new THREE.ShaderMaterial({ ...skyShader, uniforms: { sun: { value: SUN } }, side: THREE.BackSide, toneMapped: false })));
-  new THREE.CubeCamera(0.1, 50, cube).update(renderer, skyScene);
-  scene.background = cube.texture;
-  const pm = new THREE.PMREMGenerator(renderer);
-  const env = pm.fromCubemap(cube.texture).texture;
-  scene.environment = env; scene.environmentIntensity = 0.62;
-  scene.fog = new THREE.Fog(0xd49a72, 45, 420);
+  const { background, env } = bakeSky(renderer, skyShader, SUN);
   const sun = new THREE.DirectionalLight(0xffc48a, 4.3);
   sun.position.copy(SUN).multiplyScalar(90); sun.castShadow = true;
   Object.assign(sun.shadow.camera, { left: -52, right: 52, top: 40, bottom: -40, near: 20, far: 170 });
@@ -269,13 +305,7 @@ export function buildWorld(renderer, scene) {
   for (let i = 0; i < 70; i++) { const x = -330 + i * 9.6 + rnd() * 5, h = 10 + rnd() * rnd() * 70, w = 6 + rnd() * 9; far.paint.box(x, 0, 215 + rnd() * 60, x + w, h, 285, 1, [0.2, 0.2, 0.23]); }
   for (let i = 0; i < 34; i++) { const x = -300 + i * 18, h = 14 + rnd() * 26; far.paint.box(x, -3, -330, x + 24, h, -300, 1, [0.17, 0.2, 0.24]); }
 
-  // depth-only copies drawn first, so hidden surfaces never pay for lighting
-  const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false }), pre = m => { const d = new THREE.Mesh(m.geometry, depthOnly); d.renderOrder = -10; d.matrixAutoUpdate = false; scene.add(d); depth.push(d); }, depth = [];
-  for (const [k, b] of Object.entries(B)) {
-    if (!b.i.length) continue;
-    const mesh = new THREE.Mesh(b.build(), mats[k]); mesh.castShadow = k !== 'glow'; mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; scene.add(mesh); pre(mesh);
-  }
-  for (const [k, b] of Object.entries(far)) { const mesh = new THREE.Mesh(b.build(), mats[k]); mesh.matrixAutoUpdate = false; scene.add(mesh); pre(mesh); }
+  const depth = addMeshes(scene, B, far, mats);
   {
     const mesh = new THREE.Mesh(decals.build(), new THREE.MeshStandardMaterial({ map: decalAtlas(), vertexColors: true, transparent: true, opacity: 0.85, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false }));
     mesh.receiveShadow = true; scene.add(mesh);
@@ -297,30 +327,16 @@ export function buildWorld(renderer, scene) {
   const dust = new THREE.Points(dg, new THREE.PointsMaterial({ map: T.glow, size: 0.045, color: 0xffd9a8, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending })); scene.add(dust);
 
   // ---- pickups ----
-  const picks = pickups.map(k => {
-    const g = new THREE.Group(), hp = k.k === 'hp', col = hp ? 0x54d98c : 0xf2b63c;
-    const m = new THREE.MeshStandardMaterial({ color: hp ? 0xe9e6dc : 0x4d5838, roughness: 0.6 }), gl = new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(1.8) });
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.34, 0.34), m); b.castShadow = true; g.add(b);
-    if (hp) { for (const [w, h] of [[0.2, 0.06], [0.06, 0.2]]) { const q = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.36), gl); g.add(q); } }
-    else for (const dx of [-0.12, 0, 0.12]) { const q = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, 0.36), gl); q.position.x = dx; g.add(q); }
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.56, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.7, depthWrite: false })); ring.rotation.x = -Math.PI / 2;
-    const holder = new THREE.Group(); holder.position.set(k.x, k.y, k.z); ring.position.y = 0.02; g.position.y = 0.6; holder.add(g, ring); scene.add(holder);
-    holder.spin = g; return holder;
-  });
+  const picks = addPickups(scene, pickups);
 
   return {
-    T, env, sun, picks,
+    root: scene, level: harbor, sun, sunDir: SUN, picks, env,
+    look: { background, env, envIntensity: 0.62, fog: new THREE.Fog(0xd49a72, 45, 420), gunSun: 0xffc48a, gunSky: 0x9fc3e0, gunGround: 0x8a6a4c },
     update(t) {
       wn.offset.set(t * 0.012, t * 0.02);
       dust.position.set(Math.sin(t * 0.07) * 2, Math.sin(t * 0.11) * 0.4, Math.cos(t * 0.05) * 2);
       picks.forEach((p, i) => { p.spin.rotation.y = t * 1.4 + i; p.spin.position.y = 0.6 + Math.sin(t * 2 + i) * 0.07; });
     },
-    /** Low quality: plain diffuse materials and no lamps. */
-    setCheap(on) {
-      if (on === !!this.cheap) return; this.cheap = on; lamps.forEach(l => { l.visible = !on; }); depth.forEach(d => { d.visible = !on; });
-      const swap = m => { m.userData.full ??= m.material; if (!on) { m.material = m.userData.full; return; } const f = m.userData.full; m.material = f.userData.cheap ??= new THREE.MeshLambertMaterial({ map: f.map, aoMap: f.aoMap, vertexColors: f.vertexColors, envMap: null }); };
-      scene.children.forEach(m => { if (m.isMesh && (m === ground || (m.material.isMeshStandardMaterial || m.userData.full) && Object.values(mats).includes(m.userData.full || m.material))) swap(m); });
-    },
-    setShadow(size) { sun.shadow.mapSize.set(size, size); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } sun.castShadow = size > 0; },
+    ...controls(scene, sun, { ...mats, ground: ground.material }, lamps, depth),
   };
 }

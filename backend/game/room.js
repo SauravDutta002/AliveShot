@@ -1,5 +1,5 @@
 import { WEAPONS, RULES, MOVE, F, OPTIONS, DEFAULTS, GRENADE, TICK, reloadTime } from '../shared/config.js';
-import { raycast, clear, pickups, spawns, ARENA } from '../shared/map.js';
+import { MAPS } from '../shared/maps.js';
 import { overlap, rayPlayer, stepNade, NADE_DT } from '../shared/physics.js';
 import { thinkBot, resetBot } from './bots.js';
 
@@ -12,16 +12,16 @@ let nextId = 1;
 export const cleanName = n => String(n ?? '').replace(/[^\p{L}\p{N} _\-.]/gu, '').trim().slice(0, 14) || 'Player';
 
 export class Room {
-  constructor(code, onEmpty, hooks = {}) {
+  constructor(code, onEmpty, hooks = {}, map = 0) {
     this.hooks = hooks;
     this.code = code; this.onEmpty = onEmpty;
     this.players = new Map();
     // friend rooms hold real players only; the solo practice button turns bots on
-    this.bots = false; this.opt = { ...DEFAULTS, size: 0 };
+    this.bots = false; this.opt = { ...DEFAULTS, size: 0, map: OPTIONS.map.includes(map) ? map : 0 };
     this.state = 'lobby'; this.host = 0;
     this.score = [0, 0]; this.goAt = 0; this.endAt = 0; this.over = false;
     this.nades = []; this.nadeId = 1;
-    this.picks = pickups.map(() => 0);
+    this.picks = [];
     this.last = performance.now();
     this.due = this.last;
     this.schedule();
@@ -29,6 +29,7 @@ export class Room {
   practice() { this.bots = true; this.opt.size = DEFAULTS.size; this.start(); }
   /** Any split works (1 v 3, 2 v 5), but someone has to be on each side. */
   get ready() { return this.bots && this.opt.size > 0 || [0, 1].every(t => [...this.players.values()].some(p => p.team === t)); }
+  get level() { return MAPS[this.opt.map]; }
   get humans() { return [...this.players.values()].filter(p => p.ws); }
 
   // ---- messaging ----
@@ -101,7 +102,7 @@ export class Room {
     this.last = now;
     this.state = 'play'; this.over = false; this.score = [0, 0]; this.nades = [];
     this.goAt = now + RULES.countdown * 1000; this.endAt = this.goAt + this.opt.minutes * 60000;
-    this.picks.fill(0);
+    this.picks = this.level.pickups.map(() => 0);
     this.fillBots();
     for (const p of this.players.values()) Object.assign(p, { kills: 0, deaths: 0, assists: 0, streak: 0, multi: 0, alive: false, since: 0, switchAt: 0 });
     this.hooks.started?.(this);
@@ -141,13 +142,13 @@ export class Room {
   spawn(p) {
     const now = performance.now();
     let best = null, bs = -1e9;
-    for (const [x, z] of spawns[p.team]) {
+    for (const [x, z] of this.level.spawns[p.team]) {
       let s = Math.random() * 6;
       for (const o of this.players.values()) {
         if (o === p || !o.alive) continue;
         const d = Math.hypot(o.x - x, o.z - z);
         if (o.team === p.team) { if (d < 1.5) s -= 100; }
-        else { if (d < 24) s -= (24 - d) * 2; if (d < 60 && clear(x, 1.6, z, o.x, o.y + 1.5, o.z)) s -= 14; }
+        else { if (d < 24) s -= (24 - d) * 2; if (d < 60 && this.level.clear(x, 1.6, z, o.x, o.y + 1.5, o.z)) s -= 14; }
       }
       if (s > bs) { bs = s; best = [x, z]; }
     }
@@ -177,7 +178,7 @@ export class Room {
   shoot(p, o, d, t, now) {
     const w = WEAPONS[p.w];
     p.protect = 0; p.lastFire = now;
-    const wall = raycast(...o, ...d, 200);
+    const wall = this.level.raycast(...o, ...d, 200);
     let dist = wall ? wall.t : 200, victim = null, part = 1;
     for (const e of this.players.values()) {
       if (e === p || e.team === p.team || !e.alive) continue;
@@ -257,7 +258,7 @@ export class Room {
     for (const e of this.players.values()) {
       if (!e.alive || (e.team === g.by.team && e !== g.by)) continue;
       const d = Math.hypot(e.x - g.x, e.y + 0.9 - g.y, e.z - g.z);
-      if (d > RULES.blast || !(clear(g.x, g.y + 0.25, g.z, e.x, e.y + 1.2, e.z) || clear(g.x, g.y + 0.25, g.z, e.x, e.y + 0.4, e.z))) continue;
+      if (d > RULES.blast || !(this.level.clear(g.x, g.y + 0.25, g.z, e.x, e.y + 1.2, e.z) || this.level.clear(g.x, g.y + 0.25, g.z, e.x, e.y + 0.4, e.z))) continue;
       this.hurt(e, RULES.blastDmg * Math.pow(1 - d / RULES.blast, 0.8) * (e === g.by ? 0.6 : 1), g.by, GRENADE, false, now);
     }
   }
@@ -270,7 +271,7 @@ export class Room {
     const [x, y, z] = m.p, dt = Math.min(1, (now - p.lastMove) / 1000);
     const flat = Math.hypot(x - p.x, z - p.z), limit = MOVE.slide * 1.25 * dt + 1.2;
     const frozen = now < this.goAt && flat > 0.6 + 0.2 * dt;
-    if (frozen || flat > limit || y - p.y > 9 * dt + 1 || y < -0.1 || Math.abs(x) > ARENA.x || Math.abs(z) > ARENA.z || overlap(x, y + 0.05, z, 1.0, MOVE.radius - 0.1) >= 0) {
+    if (frozen || flat > limit || y - p.y > (this.level.pads.length ? 15 : 9) * dt + 1 || y < -0.1 || Math.abs(x) > this.level.ARENA.x || Math.abs(z) > this.level.ARENA.z || overlap(this.level, x, y + 0.05, z, 1.0, MOVE.radius - 0.1) >= 0) {
       if (now - (p.fixAt || 0) > 250) { p.fixAt = now; this.send(p, { t: 'fix', p: [p.x, p.y, p.z] }); }
       return;
     }
@@ -332,7 +333,7 @@ export class Room {
     }
     this.picks.forEach((at, i) => { if (at && now >= at) { this.picks[i] = 0; this.cast({ t: 'pk', i, on: 1 }); } });
     for (const g of [...this.nades]) {
-      for (g.acc += dt; g.acc >= NADE_DT; g.acc -= NADE_DT) stepNade(g, raycast);
+      for (g.acc += dt; g.acc >= NADE_DT; g.acc -= NADE_DT) stepNade(g, this.level.raycast);
       if (now >= g.at) { this.nades = this.nades.filter(n => n !== g); this.explode(g, now); }
     }
     if (this.state !== 'play') return;
@@ -343,7 +344,7 @@ export class Room {
     if (now - (this.statAt || 0) > 2000) { this.statAt = now; this.cast({ t: 'st', stats: this.stats(), endAt: this.endAt }); }
   }
   tryPickup(p, now) {
-    pickups.forEach((k, i) => {
+    this.level.pickups.forEach((k, i) => {
       if (this.picks[i] || Math.abs(p.y - k.y) > 1 || Math.hypot(p.x - k.x, p.z - k.z) > 1.15) return;
       if (k.k === 'hp') { if (p.hp >= RULES.hp) return; p.hp = Math.min(RULES.hp, p.hp + 60); }
       else {

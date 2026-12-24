@@ -37,7 +37,7 @@ function Bars({ title, first, rows, every }) {
 function Room({ r }) {
   return (
     <article className="room">
-      <header><h3>{r.code}</h3><span className={'state is-' + r.state}>{r.state === 'play' ? `Playing, ${mmss(r.left)} left` : r.state === 'end' ? 'Match finished' : 'In lobby'}</span></header>
+      <header><h3>{r.code} <small>{r.map}</small></h3><span className={'state is-' + r.state}>{r.state === 'play' ? `Playing, ${mmss(r.left)} left` : r.state === 'end' ? 'Match finished' : 'In lobby'}</span></header>
       <div>{TEAMS.map((t, i) => { const list = r.players.filter(p => p.team === i).sort((a, b) => b.kills - a.kills); return (
         <section key={t.name} className={'t' + i}><h4>{t.name}{r.state !== 'lobby' && <b>{r.score[i]}</b>}</h4>
           <ul>{list.map((p, k) => <li key={k}><span>{p.name}{!p.account && <small> guest</small>}</span>{r.state !== 'lobby' && <small>{p.kills} kills</small>}<small>{p.ping ? p.ping + ' ms' : ''}</small></li>)}{!list.length && <li><small>No players</small></li>}</ul></section>); })}</div>

@@ -1,69 +1,81 @@
-import { ARENA, boxes, clear } from '../shared/map.js';
 import { MOVE, WEAPONS, F } from '../shared/config.js';
-import { moveBody } from '../shared/physics.js';
+import { moveBody, overlap, floorBelow } from '../shared/physics.js';
 
-// ---- ground navigation grid (1 m cells) ------------------------------------------
-const W = ARENA.x * 2, D = ARENA.z * 2;
-const cx = x => Math.max(0, Math.min(W - 1, Math.floor(x + ARENA.x)));
-const cz = z => Math.max(0, Math.min(D - 1, Math.floor(z + ARENA.z)));
-const blocked = new Uint8Array(W * D);
-for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) {
-  const x = i + 0.5 - ARENA.x, z = j + 0.5 - ARENA.z, r = 0.42;
-  blocked[j * W + i] = boxes.some(b => b.y0 < 1.8 && b.y1 > 0.1 && x + r > b.x0 && x - r < b.x1 && z + r > b.z0 && z - r < b.z1) ? 1 : 0;
-}
-function nearestFree(i, j) {
-  for (let r = 0; r < 6; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
-    const a = i + di, b = j + dj;
-    if (a >= 0 && b >= 0 && a < W && b < D && !blocked[b * W + a]) return b * W + a;
+// ---- navigation: standing spots on a 1 m grid, on every floor, linked by walks, stairs, drops and launch pads ----
+function makeNav(level) {
+  const { ARENA, pads } = level, W = Math.floor(ARENA.x * 2), D = Math.floor(ARENA.z * 2), R = 0.36;
+  const cells = Array.from({ length: W * D }, () => []), nodes = []; // node: { x, y, z, to: [[index, cost]], pad }
+  const at = (i, j) => (i < 0 || j < 0 || i >= W || j >= D ? null : cells[j * W + i]);
+  for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) {
+    const x = i + 0.5 - ARENA.x, z = j + 0.5 - ARENA.z, pad = pads.find(p => Math.hypot(x - p.x, z - p.z) < p.r + 0.55);
+    const tops = new Set([0]); for (const b of level.near(x, z)) if (!b.clip && b.y1 < 5 && x + R > b.x0 && x - R < b.x1 && z + R > b.z0 && z - R < b.z1) tops.add(b.y1);
+    for (const y of tops) if (overlap(level, x, y, z, MOVE.stand, R) < 0) { cells[j * W + i].push(nodes.length); nodes.push({ x, y, z, i, j, to: [], pad: y < 0.1 ? pad : null }); }
   }
-  return -1;
-}
-const g = new Float32Array(W * D), from = new Int32Array(W * D), noise = new Float32Array(W * D);
-function path(x0, z0, x1, z1, vary = false) {
-  const s = nearestFree(cx(x0), cz(z0)), e = nearestFree(cx(x1), cz(z1));
-  if (s < 0 || e < 0) return null;
-  g.fill(Infinity); from.fill(-1); g[s] = 0;
-  // random regional costs make bots pick different lanes
-  if (vary) {
-    const lane = [Math.random() * 1.6, Math.random() * 1.6, Math.random() * 1.6];
-    for (let j = 0; j < D; j++) noise.fill(lane[j < 19 ? 0 : j < 37 ? 1 : 2], j * W, (j + 1) * W);
-  } else noise.fill(0);
-  const ex = e % W, ez = (e / W) | 0, heap = [[0, s]];
-  const push = n => { let i = heap.push(n) - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
-  const pop = () => {
-    const top = heap[0], last = heap.pop();
-    if (heap.length) {
-      heap[0] = last;
-      for (let i = 0; ;) { let m = i; for (const c of [2 * i + 1, 2 * i + 2]) if (c < heap.length && heap[c][0] < heap[m][0]) m = c; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; }
+  const landing = (i, j, y) => (at(i, j) || []).find(n => Math.abs(nodes[n].y - y) < 0.1);
+  /** Walks a straight line from a node to a neighbouring cell. Returns the node it ends on, or -1. */
+  const walk = (a, i, j) => {
+    const tx = i + 0.5 - ARENA.x, tz = j + 0.5 - ARENA.z; let y = a.y, drop = 0;
+    for (let k = 1; k <= 5; k++) {
+      const x = a.x + (tx - a.x) * k / 5, z = a.z + (tz - a.z) * k / 5, f = floorBelow(level, x, y + MOVE.step, z, R);
+      if (overlap(level, x, Math.max(f, drop ? y : 0), z, MOVE.stand, R) >= 0) return -1;
+      if (f < y - MOVE.step) drop = Math.max(drop, y - f); else y = f;
     }
-    return top[1];
+    if (drop) y = floorBelow(level, tx, y, tz, R);
+    return a.y - y > 4 ? -1 : landing(i, j, y) ?? -1;
   };
-  const done = new Uint8Array(W * D);
-  while (heap.length) {
-    const c = pop();
-    if (c === e) break;
-    if (done[c]) continue;
-    done[c] = 1;
-    const x = c % W, z = (c / W) | 0;
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      if (!dx && !dz) continue;
-      const a = x + dx, b = z + dz;
-      if (a < 0 || b < 0 || a >= W || b >= D) continue;
-      const n = b * W + a;
-      if (blocked[n] || (dx && dz && (blocked[z * W + a] || blocked[b * W + x]))) continue;
-      const cost = g[c] + (dx && dz ? 1.414 : 1) * (1 + noise[n]);
-      if (cost < g[n]) { g[n] = cost; from[n] = c; push([cost + Math.hypot(a - ex, b - ez), n]); }
+  nodes.forEach((a, n) => {
+    if (a.pad) { // stepping on a pad always launches: the only way on is up
+      const top = a.pad.v ** 2 / 44 - 0.7;
+      nodes.forEach((b, m) => { const d = Math.hypot(b.x - a.x, b.z - a.z); if (b.y > 1.8 && b.y < top && d < 5 && d > 1.4) a.to.push([m, d + 1]); });
+      return;
     }
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue;
+      const m = walk(a, a.i + di, a.j + dj); if (m >= 0 && m !== n) a.to.push([m, (di && dj ? 1.414 : 1) + Math.max(0, a.y - nodes[m].y - 0.5) * 0.6]);
+    }
+  });
+  function nearest(x, y, z) {
+    const ci = Math.floor(x + ARENA.x), cj = Math.floor(z + ARENA.z); let best = -1, bd = Infinity;
+    for (let r = 0; r < 7 && best < 0; r++) for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i++) {
+      if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== r) continue;
+      for (const n of at(i, j) || []) { const d = Math.hypot(nodes[n].x - x, (nodes[n].y - y) * 3, nodes[n].z - z); if (d < bd) { bd = d; best = n; } }
+    }
+    return best;
   }
-  if (e !== s && from[e] < 0) return null;
-  const out = [];
-  for (let c = e; c !== s && c >= 0; c = from[c]) out.push([(c % W) + 0.5 - ARENA.x, ((c / W) | 0) + 0.5 - ARENA.z]);
-  return out.reverse();
+  const g = new Float32Array(nodes.length), from = new Int32Array(nodes.length), done = new Uint8Array(nodes.length);
+  /** Waypoints [x, y, z] from a to b, or null. vary makes bots choose different lanes and floors. */
+  function path(ax, ay, az, bx, by, bz, vary = false) {
+    const s = nearest(ax, ay, az), e = nearest(bx, by, bz); if (s < 0 || e < 0) return null;
+    g.fill(Infinity); from.fill(-1); done.fill(0); g[s] = 0;
+    const lane = vary ? [Math.random() * 1.6, Math.random() * 1.6, Math.random() * 1.6] : [0, 0, 0], high = vary ? Math.random() * 1.4 - 0.4 : 0, E = nodes[e], heap = [[0, s]];
+    const push = n => { let i = heap.push(n) - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+    const pop = () => {
+      const top = heap[0], last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        for (let i = 0; ;) { let m = i; for (const c of [2 * i + 1, 2 * i + 2]) if (c < heap.length && heap[c][0] < heap[m][0]) m = c; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; }
+      }
+      return top[1];
+    };
+    while (heap.length) {
+      const c = pop(); if (c === e) break;
+      if (done[c]) continue; done[c] = 1;
+      for (const [n, step] of nodes[c].to) {
+        const q = nodes[n], cost = g[c] + step * (1 + lane[Math.min(2, Math.floor(q.j / D * 3))] + (q.y > 1.8 ? high : 0));
+        if (cost < g[n]) { g[n] = cost; from[n] = c; push([cost + Math.hypot(q.x - E.x, q.z - E.z) * 0.6, n]); }
+      }
+    }
+    if (e !== s && from[e] < 0) return null;
+    const out = []; for (let c = e; c !== s && c >= 0; c = from[c]) out.push([nodes[c].x, nodes[c].y, nodes[c].z]);
+    return out.reverse();
+  }
+  return {
+    path, nodes,
+    ascii: () => Array.from({ length: D }, (_, j) => Array.from({ length: W }, (_, i) => { const c = cells[j * W + i]; return !c.length ? '#' : nodes[c[0]].pad ? 'o' : c.length > 1 ? '+' : nodes[c[0]].y > 0.1 ? '^' : '.'; }).join('')).join('\n'),
+  };
 }
-export const nav = {
-  path,
-  ascii: () => Array.from({ length: D }, (_, j) => Array.from({ length: W }, (_, i) => blocked[j * W + i] ? '#' : '.').join('')).join('\n'),
-};
+const navs = new Map();
+export const navFor = level => navs.get(level) || navs.set(level, makeNav(level)).get(level);
 
 // ---- brain -------------------------------------------------------------------------
 const SKILL = [
@@ -80,7 +92,7 @@ export function resetBot(p) {
 }
 
 export function thinkBot(room, p, now, dt) {
-  const ai = p.ai, sk = SKILL[room.opt.skill], wep = WEAPONS[p.w];
+  const { level } = room, ai = p.ai, sk = SKILL[room.opt.skill], wep = WEAPONS[p.w];
   if (now < room.goAt) return;
   const eye = p.y + MOVE.eyeStand;
 
@@ -93,11 +105,11 @@ export function thinkBot(room, p, now, dt) {
       const off = Math.abs(wrap(Math.atan2(-dx, -dz) - p.yaw));
       if (off > 1.15 && !(p.hurtBy === e.id && now - p.hurtAt < 2500) && d > 4) continue;
       const score = d * (e === ai.target ? 0.7 : 1);
-      if (score < bd && clear(p.x, eye, p.z, e.x, e.y + 1.2, e.z)) { best = e; bd = score; }
+      if (score < bd && level.clear(p.x, eye, p.z, e.x, e.y + 1.2, e.z)) { best = e; bd = score; }
     }
     if (best) {
       if (best !== ai.target) { ai.react = now + sk.react * 1000 * rnd(0.7, 1.4); ai.burst = 0; }
-      ai.last = [best.x, best.z]; ai.seen = now;
+      ai.last = [best.x, best.y, best.z]; ai.seen = now;
       ai.target = best;
     } else if (now - ai.seen > 350) {
       if (ai.target) ai.path = null; // go and check where they were
@@ -134,23 +146,23 @@ export function thinkBot(room, p, now, dt) {
     }
   } else {
     if (!ai.path || ai.i >= ai.path.length || now > ai.repath) {
-      let gx, gz;
-      if (ai.last && now - ai.seen < 4000) { [gx, gz] = ai.last; ai.last = null; }
+      const nav = navFor(level); let gx, gy = 0, gz;
+      if (ai.last && now - ai.seen < 4000) { [gx, gy, gz] = ai.last; ai.last = null; }
       else {
         const foes = [...room.players.values()].filter(e => e.team !== p.team && e.alive);
         const f = foes[Math.floor(Math.random() * foes.length)];
-        if (f && Math.random() < 0.75) { gx = f.x + rnd(-6, 6); gz = f.z + rnd(-6, 6); }
-        else { gx = rnd(-34, 34); gz = rnd(-24, 24); }
+        if (f && Math.random() < 0.75) { gx = f.x + rnd(-6, 6); gy = f.y; gz = f.z + rnd(-6, 6); }
+        else ({ x: gx, y: gy, z: gz } = nav.nodes[Math.floor(Math.random() * nav.nodes.length)]);
       }
-      ai.path = path(p.x, p.z, gx, gz, true); ai.i = 0; ai.repath = now + rnd(6000, 11000);
+      ai.path = nav.path(p.x, p.y, p.z, gx, gy, gz, true); ai.i = 0; ai.repath = now + rnd(6000, 11000);
     }
     const wp = ai.path && ai.path[ai.i];
     if (wp) {
-      const dx = wp[0] - p.x, dz = wp[1] - p.z, d = Math.hypot(dx, dz);
-      if (d < 0.45) ai.i++;
+      const dx = wp[0] - p.x, dz = wp[2] - p.z, d = Math.hypot(dx, dz);
+      if (d < 0.45 && p.y > wp[1] - 0.6) ai.i++;
       if (d > 0.01) { mx = dx / d; mz = dz / d; }
       const la = ai.path[Math.min(ai.i + 4, ai.path.length - 1)];
-      if (Math.hypot(la[0] - p.x, la[1] - p.z) > 0.5) wantYaw = Math.atan2(-(la[0] - p.x), -(la[1] - p.z));
+      if (Math.hypot(la[0] - p.x, la[2] - p.z) > 0.5) wantYaw = Math.atan2(-(la[0] - p.x), -(la[2] - p.z));
     }
     if (p.hurtBy && now - p.hurtAt < 1200) {
       const e = room.players.get(p.hurtBy);
@@ -167,7 +179,7 @@ export function thinkBot(room, p, now, dt) {
   const ml = Math.hypot(mx, mz), k = Math.min(1, dt * 10);
   if (ml > 1) { mx /= ml; mz /= ml; }
   p.vx += (mx * speed - p.vx) * k; p.vz += (mz * speed - p.vz) * k;
-  moveBody(p, dt, MOVE.stand);
+  moveBody(level, p, dt, MOVE.stand);
   // unstick: hop, then forget the path
   ai.stuck += dt;
   if (ai.stuck > 0.6) {

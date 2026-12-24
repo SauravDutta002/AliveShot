@@ -4,9 +4,12 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { MOVE, WEAPONS, RULES, F, GRENADE, INTERP_MS, TEAMS, reloadTime } from '../shared/config.js';
-import { raycast, boxes, pickups, ARENA } from '../shared/map.js';
+import { MAPS } from '../shared/maps.js';
+import { level, setLevel, raycast } from './level.js';
+import { makeTextures } from './textures.js';
+import { TONE } from './world/materials.js';
+import { buildWorld, loadLight } from './world/build.js';
 import { moveBody, overlap, rayPlayer } from '../shared/physics.js';
-import { buildWorld, SUN } from './world.js';
 import { ViewModel } from './viewmodel.js';
 import { Character } from './character.js';
 import { Effects } from './fx.js';
@@ -17,50 +20,71 @@ import { goFullscreen, keepAwake, buzz } from '../device.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const r3 = v => Math.round(v * 1000) / 1000;
-const QUALITY = { low: { pr: 1, every: 3, shadow: 1024, post: false, samples: 0 }, medium: { pr: 1.25, every: 2, shadow: 2048, post: true, samples: 2 }, high: { pr: 2, every: 1, shadow: 4096, post: true, samples: 4 } };
+/** pr: most pixels drawn per screen pixel. every: how often shadows refresh. full: bumpy, reflective surfaces. post: glow and lens effects. */
+const QUALITY = { low: { pr: 1, every: 3, shadow: 1024, full: false, post: false }, medium: { pr: 1.25, every: 2, shadow: 2048, full: true, post: false }, high: { pr: 2, every: 1, shadow: 4096, full: true, post: true } };
+const VIEWS = import.meta.glob('./maps/*.js'); // each map's looks are downloaded when first needed
 const Final = {
-  uniforms: { tDiffuse: { value: null }, hurt: { value: 0 }, dead: { value: 0 } },
-  vertexShader: 'varying vec2 v; void main(){ v=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float hurt,dead; varying vec2 v;
-    vec3 aces(vec3 c){ mat3 a=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777), b=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602); c=a*(c*.95/.6); c=(c*(c+.0245786)-.000090537)/(c*(.983729*c+.4329510)+.238081); return clamp(b*c,0.,1.); }
-    void main(){ vec2 d=v-.5; float r=dot(d,d); vec2 o=d*r*(.006+hurt*.035); vec3 c=vec3(texture2D(tDiffuse,v+o).r, texture2D(tDiffuse,v).g, texture2D(tDiffuse,v-o).b);
-      c=aces(c); c=mix(c*12.92, 1.055*pow(max(c,1e-5),vec3(1./2.4))-.055, step(.0031308,c));
-      float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.03-dead*.85); c+=(vec3(-.012,.004,.02)*(1.-l)+vec3(.014,.004,-.014)*l); c*=1.-r*(.62+dead*.8);
-      c=mix(c, vec3(.55,.04,.02)*(.4+l), hurt*smoothstep(.1,.55,r)*.85); float n=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453); gl_FragColor=vec4(c+(n-.5)/255.,1.); }`,
+  uniforms: { tDiffuse: { value: null }, gain: { value: 1 } }, vertexShader: 'varying vec2 v; void main(){ v=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float gain; varying vec2 v; ${TONE}
+    void main(){ vec2 d=v-.5; float r=dot(d,d); vec2 o=d*r*.004; vec3 c=vec3(texture2D(tDiffuse,v+o).r, texture2D(tDiffuse,v).g, texture2D(tDiffuse,v-o).b)*gain;
+      c=tone(c); c=mix(c*12.92, 1.055*pow(max(c,1e-5),vec3(1./2.4))-.055, step(.0031308,c)); c*=1.-r*.22;
+      float n=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453); gl_FragColor=vec4(c+(n-.5)/255.,1.); }`,
 };
 
 export class Game {
   constructor(canvas) {
     this.canvas = canvas; this.ui = {}; // ui: DOM nodes the HUD registers for per-frame writes
-    const R = this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 0.95;
-    this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(70, 1, 0.06, 900); this.world = buildWorld(R, this.scene); this.vm = new ViewModel(this.world.env, this.world.T.flash); this.fx = new Effects(this.scene, this.world.T);
+    const R = this.r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.toneMapping = THREE.CustomToneMapping; R.debug.checkShaderErrors = import.meta.env.DEV;
+    this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(70, 1, 0.06, 900); const T = this.T = makeTextures(); this.worlds = new Map(); this.world = null; this.vm = new ViewModel(null, T.flash); this.fx = new Effects(this.scene, T);
     this.remotes = new Map(); this.keys = new Set(); this.me = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grounded: true }; this.yaw = this.pitch = 0; this.rec = [0, 0]; this.w = 0; this.last = 0; this.ammo = WEAPONS.map(w => ({ mag: w.mag, res: w.reserve })); this.nades = 2; this.nextShot = 0; this.h = MOVE.stand; this.stepY = 0; this.slideT = 0; this.bloom = 0; this.hurt = 0; this.time = 0; this.sendAt = 0; this.orbit = 0.6; this.stepDist = 0; this.scale = 1; this.slow = 0; this.seen = {}; this.fov = 70; this.uid = 0; this.stick = [0, 0]; this.stickRun = false; this.target = null;
-    this.minimapBase(); this.applySettings(); this.events(); this.warm(); this.icons(); net.on = m => this.msg(m);
+    this.applySettings(); this.events(); this.icons(); net.on = m => this.msg(m);
     this.prev = performance.now(); this.frame = this.frame.bind(this); this.raf = requestAnimationFrame(this.frame); set({ ready: true });
   }
+  /** The room's map, or the one picked in the menu. */
+  mapNow() { const S = get(), m = S.phase === 'menu' ? S.settings.map : S.lobby?.opt.map; return MAPS[m] ? m : 0; }
+  /** Walls and pickups switch at once; the scenery follows as soon as it is built. */
+  async showMap(i) {
+    const { id, pickups } = MAPS[i], stale = () => this.mapId !== i || this.gone; this.mapId = i; setLevel(MAPS[i]); this.picksOn = pickups.map(() => true); this.minimapBase();
+    let w = this.worlds.get(i);
+    if (!w) {
+      if (this.world) { this.scene.remove(this.world.root); this.world = null; } set({ loading: id });
+      try {
+        const [view, light] = await Promise.all([VIEWS[`./maps/${id}.js`](), loadLight(id), new Promise(r => setTimeout(r, 60)), ...[700, 900].map(w => document.fonts?.load(`${w} 40px "Saira Condensed"`).catch(() => {}))]); if (stale()) return;
+        const touch = get().touch, size = touch ? 512 : 1024; w = buildWorld(this.r, view.default, light, { size, sky: size, full: this.Q.full, aniso: touch ? 4 : 8 }); w.setShadow(this.Q.shadow); this.worlds.set(i, w);
+        for (const [k, old] of this.worlds) if (this.worlds.size > (touch ? 1 : 2) && k !== i) { old.dispose(); this.worlds.delete(k); } // keep memory use in check
+      } catch (e) { console.error(e); set({ error: 'This map could not load. Check your connection and reload the page.' }); return; }
+    } else if (this.world) this.scene.remove(this.world.root);
+    const { look } = w; this.scene.add(w.root); this.scene.background = look.background; this.scene.backgroundIntensity = look.backgroundIntensity; this.scene.environment = look.env; this.scene.environmentIntensity = look.envIntensity; this.scene.fog = look.fog; this.r.toneMappingExposure = look.exposure;
+    this.vm.light(look, w.sun); w.setFull(this.Q.full); w.setShadow(this.Q.shadow); w.picks.forEach((p, k) => { p.visible = this.picksOn[k]; }); this.fx.clearHoles();
+    await this.warm(w); if (stale()) return; this.world = w; this.slow = 0; this.settle = true; set({ loading: null });
+  }
+  syncMap() { const i = this.mapNow(); if (i !== this.mapId) this.showMap(i); }
   get playing() { return get().phase === 'play'; }
 
   // ---- renderer ----
   applySettings() {
-    const s0 = get(), s = s0.settings; audio.volume(s.vol); if (s.quality === this.q) return; this.q = s.quality; this.setQuality(s.quality === 'auto' ? (s0.touch ? 'low' : 'medium') : s.quality); }
+    const s0 = get(), s = s0.settings; audio.volume(s.vol); this.syncMap(); if (s.quality === this.q) return; this.q = s.quality; this.setQuality(s.quality === 'auto' ? (s0.touch ? 'low' : 'medium') : s.quality); }
   setQuality(name) {
-    const q = this.Q = QUALITY[name] || QUALITY.medium; this.tier = name; this.scale = 1; this.slow = 0; this.world.setCheap(!q.post); this.world.setShadow(q.shadow); this.composer?.dispose(); this.composer = null;
-    if (q.post) { const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: q.samples }), c = this.composer = new EffectComposer(this.r, rt); c.addPass(new RenderPass(this.scene, this.cam)); const v = this.vmPass = new RenderPass(this.vm.scene, this.vm.camera); v.clear = false; v.clearDepth = true; c.addPass(v); const bl = this.bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.55, 1.15), full = bl.setSize.bind(bl); bl.setSize = (w, h) => full(w / 2, h / 2); c.addPass(bl); // glow is soft, so quarter resolution is enough
+    const q = this.Q = QUALITY[name] || QUALITY.medium; this.tier = name; this.scale = 1; this.slow = 0; this.world?.setFull(q.full); this.world?.setShadow(q.shadow); this.composer?.dispose(); this.composer = null;
+    if (q.post) { const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }), c = this.composer = new EffectComposer(this.r, rt); c.addPass(new RenderPass(this.scene, this.cam)); const v = this.vmPass = new RenderPass(this.vm.scene, this.vm.camera); v.clear = false; v.clearDepth = true; c.addPass(v); const bl = this.bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.16, 0.5, 1.6), full = bl.setSize.bind(bl); bl.setSize = (w, h) => full(w / 2, h / 2); c.addPass(bl); // glow is soft, so quarter resolution is enough
       c.addPass(this.final = new ShaderPass(Final)); this.final.material.toneMapped = false; }
-    this.resize(); if (this.warmed) this.warm();
+    this.resize(); if (this.world) this.warm(this.world);
   }
   resize() { const w = innerWidth, h = innerHeight; if (!w || !h) return; const pr = Math.min(devicePixelRatio, this.Q.pr * (get().touch ? 1.5 : 1)) * this.scale; this.r.setPixelRatio(pr); this.r.setSize(w, h, false); this.composer?.setPixelRatio(pr); this.composer?.setSize(w, h); for (const c of [this.cam, this.vm.camera]) { c.aspect = w / h; c.updateProjectionMatrix(); } this.pxH = h * pr; }
   draw(vm) {
     // the sun does not move, so on lower tiers shadows can refresh every second or third frame
-    const sh = this.r.shadowMap; sh.autoUpdate = false; sh.needsUpdate = (this.fn = (this.fn || 0) + 1) % this.Q.every === 0 || !this.world.sun.shadow.map;
-    if (this.composer) { this.vmPass.enabled = vm; this.final.uniforms.hurt.value = this.hurt; this.final.uniforms.dead.value += ((this.playing && this.deadAt ? 1 : 0) - this.final.uniforms.dead.value) * 0.08; this.composer.render(); }
+    const sh = this.r.shadowMap; sh.autoUpdate = false; sh.needsUpdate = (this.fn = (this.fn || 0) + 1) % this.Q.every === 0 || !(this.world || this.next).sun.shadow.map;
+    if (this.composer) { this.vmPass.enabled = vm; this.final.uniforms.gain.value = this.r.toneMappingExposure; this.composer.render(); }
     else { const R = this.r; R.autoClear = true; R.render(this.scene, this.cam); if (vm) { R.autoClear = false; R.clearDepth(); R.render(this.vm.scene, this.vm.camera); R.autoClear = true; } }
   }
-  /** Draw everything once behind the menu so shaders are compiled before the first fight. */
-  warm() { this.warmed = true; const keep = [this.vm.w, this.cam.position.clone()]; const c = [0, 1].map(t => { const c = new Character(t, 'x', true); c.root.position.set(t * 2, 0, -4); this.scene.add(c.root); c.guns.forEach(g => { g.visible = true; }); return c; }); this.vm.guns.forEach(g => { g.visible = true; }); this.vm.flash.visible = this.vm.nade.visible = true; this.fx.fl.forEach(f => { f.s.visible = true; }); this.fx.tr[0].m.visible = true; const n = this.fx.nadeModel.clone(); this.scene.add(n); this.cam.position.set(0, 1.6, 0);
-    // queue every shader first: the driver builds them in parallel, instead of one by one as each is drawn
-    const R = this.r; R.debug.checkShaderErrors = import.meta.env.DEV; R.setRenderTarget(this.composer ? this.composer.renderTarget1 : null); R.compile(this.scene, this.cam); R.compile(this.vm.scene, this.vm.camera); R.setRenderTarget(null);
-    this.draw(true); c.forEach(x => x.dispose()); this.scene.remove(n); this.vm.guns.forEach((g, i) => { g.visible = i === keep[0]; }); this.cam.position.copy(keep[1]); this.vm.flash.visible = this.vm.nade.visible = false; this.fx.fl.forEach(f => { f.s.visible = false; }); this.fx.tr[0].m.visible = false; }
+  /** Compiles every shader and draws everything once, so nothing has to be prepared in the middle of a fight. */
+  async warm(w) {
+    this.next = w; const keep = [this.vm.w, this.cam.position.clone()], c = [0, 1].map(t => { const c = new Character(t, 'x', true); c.root.position.set(t * 2, 0, -4); this.scene.add(c.root); c.guns.forEach(g => { g.visible = true; }); return c; }), show = on => { this.vm.guns.forEach((g, i) => { g.visible = on || i === keep[0]; }); this.vm.flash.visible = this.vm.nade.visible = on; this.fx.fl.forEach(f => { f.s.visible = on; }); this.fx.tr[0].m.visible = on; };
+    const n = this.fx.nadeModel.clone(), R = this.r; this.scene.add(n); show(true); this.cam.position.set(0, 1.6, 0);
+    // the driver builds all shaders in parallel while we wait
+    try { R.setRenderTarget(this.composer ? this.composer.renderTarget1 : null); const jobs = [R.compileAsync(this.scene, this.cam), R.compileAsync(this.vm.scene, this.vm.camera)]; R.setRenderTarget(null); await Promise.race([Promise.all(jobs), new Promise(r => setTimeout(r, 6000))]); } catch (e) { console.warn(e); }
+    this.draw(true); c.forEach(x => x.dispose()); this.scene.remove(n); show(false); this.cam.position.copy(keep[1]);
+  }
 
   /** Side-on silhouettes of the real models, used as HUD and kill-feed icons. */
   icons() {
@@ -110,15 +134,15 @@ export class Game {
   /** True when the crosshair is on an enemy (for the auto-fire option). */
   onTarget() { const r = this.target; if (!r || !r.alive) return false; const e = this.eye(), c = Math.cos(this.pitch), h = rayPlayer(e.x, e.y, e.z, -Math.sin(this.yaw) * c, Math.sin(this.pitch), -Math.cos(this.yaw) * c, r, r.flags & (F.crouch | F.slide) ? MOVE.crouch : MOVE.stand, r.yaw); return !!h; }
   lock() { audio.init(); if (get().touch) { goFullscreen(); set({ locked: true }); return; } try { const p = this.canvas.requestPointerLock({ unadjustedMovement: true }); p?.catch?.(e => { if (e.name === 'NotSupportedError') this.canvas.requestPointerLock()?.catch?.(() => {}); }); } catch { /* the resume prompt stays up */ } }
-  dispose() { cancelAnimationFrame(this.raf); this.off.forEach(f => f()); }
+  dispose() { this.gone = true; cancelAnimationFrame(this.raf); this.off.forEach(f => f()); }
 
   // ---- server messages ----
   info(id) { return get().lobby?.players.find(p => p.id === id); }
   msg(m) {
     const S = get();
     switch (m.t) {
-      case 'joined': history.replaceState(null, '', '?room=' + m.code); set({ me: m.id, phase: 'lobby', error: '', chat: [], end: null }); break;
-      case 'lobby': { const was = this.info(S.me)?.team; set({ lobby: m }); const side = this.info(S.me)?.team; if (m.state === 'lobby' && S.phase !== 'menu') { this.clear(); set({ phase: 'lobby', end: null }); } const ids = new Set(m.players.map(p => p.id)); for (const [id, r] of this.remotes) if (!ids.has(id) || r.team !== m.players.find(p => p.id === id).team) { r.c.dispose(); this.remotes.delete(id); }
+      case 'joined': history.replaceState(null, '', '?room=' + m.code); set({ me: m.id, phase: 'lobby', error: '', chat: [], end: null, lobby: null }); break;
+      case 'lobby': { const was = this.info(S.me)?.team; set({ lobby: m }); if (S.phase !== 'menu') this.syncMap(); const side = this.info(S.me)?.team; if (m.state === 'lobby' && S.phase !== 'menu') { this.clear(); set({ phase: 'lobby', end: null }); } const ids = new Set(m.players.map(p => p.id)); for (const [id, r] of this.remotes) if (!ids.has(id) || r.team !== m.players.find(p => p.id === id).team) { r.c.dispose(); this.remotes.delete(id); }
         // friend and enemy looks depend on our own side, so rebuild everyone after a switch
         if (S.phase === 'play' && was !== undefined && side !== was) { for (const r of this.remotes.values()) r.c.dispose(); this.remotes.clear(); this.seen = {}; this.toast(`You are now on ${TEAMS[side].name}`); } break; }
       case 'note': this.toast(m.m); break;
@@ -136,16 +160,17 @@ export class Game {
       case 'k': this.onKill(m); break;
       case 'g': this.fx.nade(m); break;
       case 'x': this.fx.boom(m.id, m.p, this.cam.position); break;
-      case 'pk': this.world.picks[m.i].visible = !!m.on; if (!m.on) { const k = pickups[m.i]; if (m.by === S.me) { audio.play('pick', { gain: 0.8 }); if (k.k === 'ammo') { this.ammo.forEach((a, i) => { a.res = WEAPONS[i].reserve; }); this.nades = RULES.nades; this.syncAmmo(); this.toast('Ammo and grenades refilled'); } else this.toast('+60 health'); } else audio.play('pick', { gain: 0.5, at: k }); } break;
+      case 'pk': this.setPick(m.i, !!m.on); if (!m.on) { const k = level.pickups[m.i]; if (m.by === S.me) { audio.play('pick', { gain: 0.8 }); if (k.k === 'ammo') { this.ammo.forEach((a, i) => { a.res = WEAPONS[i].reserve; }); this.nades = RULES.nades; this.syncAmmo(); this.toast('Ammo and grenades refilled'); } else this.toast('+60 health'); } else audio.play('pick', { gain: 0.5, at: k }); } break;
       case 'chat': { const c = { ...m, key: ++this.uid, at: Date.now() }; set({ chat: [...get().chat.slice(-30), c] }); break; }
       case 'end': { document.exitPointerLock?.(); keepAwake(false); this.fire = this.aim = false; const mine = this.info(S.me)?.team; set({ phase: 'end', end: { ...m, mine }, score: m.score, stats: toStats(m.stats), dead: null, scoped: false, showScores: false, chatOpen: false }); audio.play(m.win === mine ? 'win' : 'lose', { vary: 0, gain: 0.9 }); this.orbit = Math.random() * 6; break; }
-      case 'lost': this.clear(); document.exitPointerLock?.(); set({ phase: 'menu', lobby: null, error: 'Connection to the server was lost. Rejoin with the room code if the match is still on.' }); break;
+      case 'lost': this.clear(); document.exitPointerLock?.(); set({ phase: 'menu', lobby: null, error: 'Connection to the server was lost. Rejoin with the room code if the match is still on.' }); this.syncMap(); break;
     }
   }
   get team() { return this.info(get().me)?.team ?? 0; }
-  setPicks(p) { p.forEach((v, i) => { this.world.picks[i].visible = !!v; }); }
+  setPick(i, on) { this.picksOn[i] = on; if (this.world) this.world.picks[i].visible = on; }
+  setPicks(p) { p.forEach((v, i) => this.setPick(i, !!v)); }
   clear() { for (const r of this.remotes.values()) r.c.dispose(); this.remotes.clear(); this.alive = false; this.deadAt = 0; this.hurt = 0; }
-  leave() { net.send({ t: 'leave' }); this.clear(); document.exitPointerLock?.(); history.replaceState(null, '', location.pathname); set({ phase: 'menu', lobby: null, end: null, error: '' }); }
+  leave() { net.send({ t: 'leave' }); this.clear(); document.exitPointerLock?.(); history.replaceState(null, '', location.pathname); set({ phase: 'menu', lobby: null, end: null, error: '' }); this.syncMap(); }
   onSpawn(m) {
     const S0 = get();
     if (m.id === S0.me) {
@@ -204,10 +229,10 @@ export class Game {
     const ads = this.adsOn = on && this.aim && !this.reloading && !this.vm.busy; this.sprinting = (K.has('ShiftLeft') || K.has('ShiftRight') || this.stickRun) && fz > 0 && !ads && !(this.fire && this.time < this.nextShot + 0.15) && this.h > 1.7 && !this.reloading;
     if (this.trySlide) { this.trySlide = false; if (this.sprinting && m.grounded && speedNow > 6 && this.time > (this.slideCd || 0)) { this.slideT = MOVE.slideTime; this.slideCd = this.time + 1.5; this.slideDir = [m.vx / speedNow, m.vz / speedNow]; audio.play('slide', { gain: 0.7 }); } }
     if (this.slideT > 0) { this.slideT -= dt; const k = this.slideT / MOVE.slideTime, v = MOVE.crouchSpeed + (MOVE.slide - MOVE.crouchSpeed) * Math.pow(Math.max(0, k), 0.6); if (m.grounded) { m.vx = this.slideDir[0] * v; m.vz = this.slideDir[1] * v; } if (speedNow < 1.5 && k < 0.9) this.slideT = 0; }
-    const wantLow = K.has('KeyC') || this.slideT > 0; if (wantLow) this.h = MOVE.crouch; else if (this.h < MOVE.stand && overlap(m.x, m.y, m.z, MOVE.stand) < 0) this.h = MOVE.stand; const low = this.h < 1.7;
+    const wantLow = K.has('KeyC') || this.slideT > 0; if (wantLow) this.h = MOVE.crouch; else if (this.h < MOVE.stand && overlap(level, m.x, m.y, m.z, MOVE.stand) < 0) this.h = MOVE.stand; const low = this.h < 1.7;
     if (this.slideT <= 0) { let v = (low ? MOVE.crouchSpeed : ads ? MOVE.ads : this.sprinting ? MOVE.sprint : MOVE.walk) * W.speed; if (fz < 0) v *= 0.85; if (!fx && !fz) v = 0; const k = Math.min(1, dt * (m.grounded ? 13 : 2.6)); m.vx += (wx * v - m.vx) * k; m.vz += (wz * v - m.vz) * k; }
-    if (m.grounded && on && !frozen && performance.now() - (this.jumpAt || 0) < 130 && (!low || overlap(m.x, m.y, m.z, MOVE.stand) < 0)) { m.vy = MOVE.jump; m.grounded = false; this.jumpAt = 0; this.slideT = 0; this.h = K.has('KeyC') ? MOVE.crouch : MOVE.stand; audio.play('step', { gain: 0.5, rate: 0.8 }); }
-    const y0 = m.y, g0 = m.grounded; moveBody(m, dt, this.h); m.x = clamp(m.x, -ARENA.x + 0.36, ARENA.x - 0.36); if (g0 && m.grounded) this.stepY += y0 - m.y; this.stepY *= Math.exp(-dt * 13); if (m.landed > 3) { this.vm.lv -= m.landed * 0.35; audio.play('land', { gain: Math.min(1, m.landed / 11) }); }
+    if (m.grounded && on && !frozen && performance.now() - (this.jumpAt || 0) < 130 && (!low || overlap(level, m.x, m.y, m.z, MOVE.stand) < 0)) { m.vy = MOVE.jump; m.grounded = false; this.jumpAt = 0; this.slideT = 0; this.h = K.has('KeyC') ? MOVE.crouch : MOVE.stand; audio.play('step', { gain: 0.5, rate: 0.8 }); }
+    const y0 = m.y, g0 = m.grounded; moveBody(level, m, dt, this.h); m.x = clamp(m.x, -level.ARENA.x + 0.36, level.ARENA.x - 0.36); if (m.launched) { audio.play('pad', { gain: 0.8 }); buzz(25); this.vm.lv -= 2; } if (g0 && m.grounded) this.stepY += y0 - m.y; this.stepY *= Math.exp(-dt * 13); if (m.landed > 3) { this.vm.lv -= m.landed * 0.35; audio.play('land', { gain: Math.min(1, m.landed / 11) }); }
     if (m.grounded && this.slideT <= 0) { this.stepDist += Math.hypot(m.vx, m.vz) * dt; if (this.stepDist > (this.sprinting ? 2.5 : 1.95)) { this.stepDist = 0; audio.play('step', { gain: low || ads ? 0.13 : 0.34, vary: 0.14 }); } }
     this.flags = (low ? F.crouch : 0) | (this.sprinting && speedNow > 5.5 ? F.sprint : 0) | (ads ? F.ads : 0) | (m.grounded ? 0 : F.air) | (this.slideT > 0 ? F.slide : 0);
   }
@@ -225,15 +250,15 @@ export class Game {
     }
   }
   frame(now) {
-    this.raf = requestAnimationFrame(this.frame); const raw = (now - this.prev) / 1000; this.prev = now; const dt = clamp(raw, 0.0005, 0.05); this.time += dt; const S = get(), P = S.phase === 'play', cam = this.cam; this.adapt(raw); let vm = false; this.world.update(this.time);
+    this.raf = requestAnimationFrame(this.frame); const raw = (now - this.prev) / 1000; this.prev = now; const dt = clamp(raw, 0.0005, 0.05); this.time += dt; const S = get(), P = S.phase === 'play', cam = this.cam; this.adapt(raw); let vm = false; if (!this.world) { if (P || S.phase === 'end') this.updateRemotes(dt); if (P) this.hud(S); return; } this.world.update(this.time);
     if (P || S.phase === 'end') this.updateRemotes(dt);
     let fov = S.settings.fov;
     if (P && this.alive) {
       this.assist(dt); this.move(dt); const e = this.eye(); this.camY = (this.camY ?? e.y); const low = e.y - this.me.y; this.eyeH = (this.eyeH ?? low) + (low - (this.eyeH ?? low)) * Math.min(1, dt * 14); cam.position.set(e.x, this.me.y + this.eyeH + this.stepY, e.z); this.combat(dt); if (this.time >= this.sendAt) this.sendState();
       const A = this.vm.ads, W = WEAPONS[this.w], sh = this.fx.shake, t = this.time * 31; fov += (W.adsFov * (S.settings.fov / 82) - fov) * A * A * (3 - 2 * A) + (this.sprinting ? 4 : 0) * (1 - A) + (this.slideT > 0 ? 6 : 0); let sx = 0, sy = 0; if (W.scope && A > 0.5) { const q = this.h < 1.7 ? 0.45 : 1; sx = Math.sin(this.time * 1.1) * 0.0022 * q; sy = Math.sin(this.time * 1.7) * 0.0016 * q; }
       cam.rotation.set(this.pitch + this.rec[0] + sy + Math.sin(t) * sh * 0.012, this.yaw + this.rec[1] + sx + Math.sin(t * 1.3) * sh * 0.012, Math.sin(t * 0.9) * sh * 0.018 + (this.slideT > 0 ? 0.045 : 0), 'YXZ'); this.dyaw = wrap(this.yaw - (this.py ?? this.yaw)) / dt * 0.02; this.dpitch = (this.pitch - (this.pp ?? this.pitch)) / dt * 0.02; this.py = this.yaw; this.pp = this.pitch;
-      if (this.time > (this.litAt || 0)) { this.litAt = this.time + 0.12; this.lit = !raycast(e.x, e.y, e.z, SUN.x, SUN.y, SUN.z, 70); } cam.updateMatrixWorld();
-      this.vm.update(dt, { ads: this.adsOn, speed: Math.hypot(this.me.vx, this.me.vz), grounded: this.me.grounded, sprint: this.sprinting && this.me.grounded, dyaw: this.dyaw, dpitch: this.dpitch, time: this.time, quat: cam.quaternion, sunDir: SUN, lit: this.lit, empty: this.ammo[this.w].mag === 0, onCue: n => (n === 'eject' ? this.ejectShell() : audio.play(n, { gain: 0.75 })) }); const sc = W.scope && this.vm.ads > 0.9; set({ scoped: !!sc }); vm = !sc;
+      if (this.time > (this.litAt || 0)) { this.litAt = this.time + 0.12; this.lit = !raycast(e.x, e.y, e.z, this.world.sunDir.x, this.world.sunDir.y, this.world.sunDir.z, 70); } cam.updateMatrixWorld();
+      this.vm.update(dt, { ads: this.adsOn, speed: Math.hypot(this.me.vx, this.me.vz), grounded: this.me.grounded, sprint: this.sprinting && this.me.grounded, dyaw: this.dyaw, dpitch: this.dpitch, time: this.time, quat: cam.quaternion, sunDir: this.world.sunDir, lit: this.lit, empty: this.ammo[this.w].mag === 0, onCue: n => (n === 'eject' ? this.ejectShell() : audio.play(n, { gain: 0.75 })) }); const sc = W.scope && this.vm.ads > 0.9; set({ scoped: !!sc }); vm = !sc;
     } else if (P && this.deadAt) {
       const k = Math.min(1, (this.time - this.deadAt) / 1.1), e = 1 - Math.pow(1 - k, 3), kl = this.remotes.get(this.killer); if (!this.deathLook) this.deathLook = V(); const d = this.deathPos, back = V(Math.sin(this.yaw), 0, Math.cos(this.yaw)), h = raycast(d.x, d.y, d.z, back.x, 0, back.z, 3), bk = Math.min(2.4, (h ? h.t : 9) - 0.3); cam.position.copy(d).addScaledVector(back, bk * e); cam.position.y += 1.1 * e; const q0 = cam.quaternion.clone(); if (kl && kl.alive) cam.lookAt(kl.x, kl.y + 1.2, kl.z); else cam.lookAt(d.x, 0.3, d.z); const q1 = cam.quaternion.clone(); cam.quaternion.copy(q0).slerp(q1, Math.min(1, dt * 5));
     } else {
@@ -242,21 +267,37 @@ export class Game {
     if (Math.abs(cam.fov - fov) > 0.01) { const k = this.vm.ads > 0.02 && P && this.alive ? 1 : Math.min(1, dt * 9); cam.fov += (fov - cam.fov) * (P ? k : 1); cam.updateProjectionMatrix(); }
     this.hurt = Math.max(P && this.alive && S.hp < 35 ? 0.32 + Math.sin(this.time * 6) * 0.07 : 0, this.hurt - dt * 1.4); this.fx.update(dt, cam, this.pxH); cam.updateMatrixWorld(); audio.listen(cam.position, cam.getWorldDirection(this.fwd ??= V())); this.draw(vm); if (P) this.hud(S);
   }
-  /** Trades resolution (then quality, on Auto) for a steady frame rate. Runs behind the menu too, so matches start tuned. */
+  /**
+   * Trades a little resolution (then quality, on Auto) for a steady frame rate, and takes it back once there is room.
+   * Runs behind the menu too, so matches start tuned. If fewer pixels do not help, the limit is elsewhere
+   * (a slow moment, battery saver, a 48 Hz screen), so the picture goes back to sharp.
+   */
   adapt(raw) {
     if (raw > 0.4 || document.hidden) { this.fc = this.ft = 0; return; }
     this.fc = (this.fc || 0) + 1; this.ft = (this.ft || 0) + raw; if (this.ft < 0.8) return; const fps = this.fc / this.ft; this.fc = this.ft = 0; set({ fps: Math.round(fps) });
-    this.slow = fps < 54 ? this.slow + 1 : 0; if (this.slow < 2) return; this.slow = 0;
-    if (this.q === 'auto' && this.tier === 'medium' && this.scale < 0.8) this.setQuality('low'); else if (this.scale > 0.55) { this.scale = Math.max(0.5, this.scale - (fps < 40 ? 0.2 : 0.1)); this.resize(); }
+    const size = v => { this.scale = v; this.slow = this.good = 0; this.resize(); }, t = this.time;
+    if (this.settle) { this.settle = false; return; } // the first reading after a change includes the change itself
+    if (this.trial) {
+      const { from, was, up } = this.trial; this.trial = null;
+      if (up ? fps < 54 : fps < was * 1.06) { this.wait = Math.min(240, (this.wait || 15) * 2); this[up ? 'noUp' : 'noDown'] = t + this.wait; size(from); this.settle = true; return; }
+    }
+    this.slow = fps < 54 ? (this.slow || 0) + 1 : 0; this.good = fps > 57 ? (this.good || 0) + 1 : 0;
+    const go = (to, up) => { this.trial = { from: this.scale, was: fps, up }; size(to); this.settle = true; };
+    // stay close to one drawn pixel per screen pixel; only a really slow device may go softer
+    const floor = Math.min(1, (fps < 30 ? 0.65 : 0.85) / (this.r.getPixelRatio() / this.scale));
+    if (this.slow >= 3 && t > (this.noDown || 0)) {
+      if (this.scale > floor + 0.01) go(Math.max(floor, this.scale - 0.1), false);
+      else if (this.q === 'auto' && this.tier === 'medium') { this.setQuality('low'); this.settle = true; }
+    } else if (this.good >= 4 && this.scale < 1 && t > (this.noUp || 0)) go(1, true);
   }
   hud(S) {
     const now = net.now(), left = Math.max(0, Math.ceil((this.endAt - Math.max(now, this.goAt)) / 1000)), count = Math.max(0, Math.ceil((this.goAt - now) / 1000)); if (count !== this.countN) { if (count > 0 && count <= 3) audio.play('beep', { vary: 0 }); if (count === 0 && this.countN < 9) { audio.play('go', { vary: 0 }); this.banner('FIGHT', S.limit ? `First to ${S.limit} kills` : 'Most kills wins'); } this.countN = count; } if (left <= 10 && left > 0 && left !== S.clock && !count) audio.play('beep', { vary: 0, gain: 0.5 }); set({ clock: left, count });
     const c = this.ui.cross; if (c) { c.classList.toggle('hot', this.alive && this.onTarget()); const px = Math.tan(this.spread()) / Math.tan(this.cam.fov * Math.PI / 360) * innerHeight / 2; c.style.setProperty('--gap', clamp(px, 3, 90).toFixed(1) + 'px'); c.style.opacity = this.alive && S.locked && !this.reloading ? clamp(1 - this.vm.ads * 2.2, 0, 1) * (this.vm.sprint > 0.5 ? 0.3 : 1) : 0; } if ((this.mm = (this.mm || 0) + 1) % 2 === 0) this.minimap();
   }
-  minimapBase() { const c = this.map = document.createElement('canvas'), k = 6; c.width = ARENA.x * 2 * k + 20; c.height = ARENA.z * 2 * k + 20; const g = c.getContext('2d'); g.translate(c.width / 2, c.height / 2); g.scale(k, k); g.fillStyle = 'rgba(226,214,190,.13)'; g.fillRect(-ARENA.x, -ARENA.z, ARENA.x * 2, ARENA.z * 2); for (const b of [...boxes].sort((a, q) => a.y1 - q.y1)) { if (b.clip || b.m === 'rail' || (b.m === 'steel' && b.y0 > 4)) continue; g.fillStyle = b.m === 'grate' ? 'rgba(200,180,140,.25)' : b.y1 > 2 ? 'rgba(238,228,208,.62)' : 'rgba(238,228,208,.34)'; g.fillRect(b.x0, b.z0, b.w, b.d); } }
+  minimapBase() { const { ARENA, boxes, pads } = level, c = this.map = document.createElement('canvas'), k = 6; c.width = ARENA.x * 2 * k + 20; c.height = ARENA.z * 2 * k + 20; const g = c.getContext('2d'); g.translate(c.width / 2, c.height / 2); g.scale(k, k); g.fillStyle = 'rgba(226,214,190,.13)'; g.fillRect(-ARENA.x, -ARENA.z, ARENA.x * 2, ARENA.z * 2); for (const b of [...boxes].sort((a, q) => a.y1 - q.y1)) { if (b.clip || b.m === 'rail' || (b.m === 'steel' && b.y0 > 4)) continue; g.fillStyle = b.m === 'grate' || b.m === 'deck' || b.m === 'walk' ? 'rgba(200,180,140,.25)' : b.y1 > 2 ? 'rgba(238,228,208,.62)' : 'rgba(238,228,208,.34)'; g.fillRect(b.x0, b.z0, b.w, b.d); } g.fillStyle = '#36f1ff'; for (const p of pads) { g.beginPath(); g.arc(p.x, p.z, p.r, 0, 7); g.fill(); } }
   minimap() {
     const c = this.ui.map; if (!c) return; const g = c.getContext('2d'), n = c.width, k = n / 46, m = this.me; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, n, n); g.save(); g.beginPath(); g.arc(n / 2, n / 2, n / 2 - 2, 0, 7); g.clip(); g.fillStyle = 'rgba(18,20,23,.66)'; g.fillRect(0, 0, n, n); g.translate(n / 2, n / 2); g.rotate(this.yaw); g.scale(k, k); g.translate(-m.x, -m.z); g.drawImage(this.map, -this.map.width / 12, -this.map.height / 12, this.map.width / 6, this.map.height / 6);
-    pickups.forEach((p, i) => { if (!this.world.picks[i].visible) return; g.fillStyle = p.k === 'hp' ? '#5fe39a' : '#f2b63c'; g.fillRect(p.x - 0.6, p.z - 0.6, 1.2, 1.2); });
+    level.pickups.forEach((p, i) => { if (!this.picksOn[i]) return; g.fillStyle = p.k === 'hp' ? '#5fe39a' : '#f2b63c'; g.fillRect(p.x - 0.6, p.z - 0.6, 1.2, 1.2); });
     for (const [id, r] of this.remotes) { if (!r.alive) continue; const f = r.team === this.team; let a = 1; if (!f) { const t = this.time - (this.seen[id] ?? -9); if (t > 1.8) continue; a = 1 - t / 1.8; } g.save(); g.globalAlpha = a; let x = r.x - m.x, z = r.z - m.z; const L = Math.hypot(x, z), q = L > 21 ? 21 / L : 1; g.translate(m.x + x * q, m.z + z * q); g.rotate(-r.yaw); g.fillStyle = r.team ? '#35b9ea' : '#ff7a2f'; g.beginPath(); if (f) { g.moveTo(0, -1.5); g.lineTo(1, 1.1); g.lineTo(-1, 1.1); } else g.arc(0, 0, 1.05, 0, 7); g.fill(); g.restore(); }
     g.restore(); g.translate(n / 2, n / 2); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(0, -k * 1.7); g.lineTo(k * 1.15, k * 1.3); g.lineTo(0, k * 0.7); g.lineTo(-k * 1.15, k * 1.3); g.fill();
   }

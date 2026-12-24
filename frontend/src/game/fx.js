@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { raycast } from '../shared/map.js';
+import { raycast } from './level.js';
 import { stepNade, NADE_DT } from '../shared/physics.js';
 import { buildNade, flatten } from './guns.js';
 import { audio } from './audio.js';

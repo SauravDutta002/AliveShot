@@ -1,55 +1,57 @@
-import { boxes } from './map.js';
 import { MOVE } from './config.js';
 
 const EPS = 0.001;
-export function overlap(x, y, z, h, r = MOVE.radius) {
+export function overlap(level, x, y, z, h, r = MOVE.radius) {
   let top = -1;
-  for (const b of boxes) {
+  for (const b of level.near(x, z)) {
     if (x + r > b.x0 + EPS && x - r < b.x1 - EPS && z + r > b.z0 + EPS && z - r < b.z1 - EPS &&
         y + h > b.y0 + EPS && y < b.y1 - EPS && b.y1 > top) top = b.y1;
   }
   return top; // highest top among overlapped boxes, or -1
 }
-function floorBelow(x, y, z, r = MOVE.radius) {
+/** Height of the highest floor at or under y. */
+export function floorBelow(level, x, y, z, r = MOVE.radius) {
   let top = 0;
-  for (const b of boxes) {
+  for (const b of level.near(x, z)) {
     if (b.y1 <= y + EPS && b.y1 > top && x + r > b.x0 + EPS && x - r < b.x1 - EPS && z + r > b.z0 + EPS && z - r < b.z1 - EPS) top = b.y1;
   }
   return top;
 }
-function slideAxis(b, k, v, dist, h) {
+function slideAxis(level, b, k, v, dist, h) {
   if (!dist) return;
   const old = b[k];
   b[k] += dist;
-  const top = overlap(b.x, b.y, b.z, h);
+  const top = overlap(level, b.x, b.y, b.z, h);
   if (top < 0) return;
-  if (b.grounded && top - b.y <= MOVE.step && overlap(b.x, top, b.z, h) < 0) { b.y = top; return; }
+  if (b.grounded && top - b.y <= MOVE.step && overlap(level, b.x, top, b.z, h) < 0) { b.y = top; return; }
   b[k] = old;
   // creep up to the surface so fast bodies do not stop short of it
   let step = dist / 2;
   for (let i = 0; i < 5; i++, step /= 2) {
     b[k] += step;
-    if (overlap(b.x, b.y, b.z, h) >= 0) b[k] -= step;
+    if (overlap(level, b.x, b.y, b.z, h) >= 0) b[k] -= step;
   }
   b[v] = 0;
 }
-/** Advances body {x,y,z,vx,vy,vz,grounded} by dt with collision, stair stepping and gravity. */
-export function moveBody(b, dt, h) {
+/** Advances body {x,y,z,vx,vy,vz,grounded} through a level by dt with collision, stair stepping and gravity. */
+export function moveBody(level, b, dt, h) {
   const n = Math.max(1, Math.ceil(Math.hypot(b.vx, b.vy, b.vz) * dt / 0.25)), s = dt / n;
-  b.landed = 0;
+  b.landed = 0; b.launched = false;
   for (let i = 0; i < n; i++) {
     const was = b.grounded && b.vy <= 0;
-    slideAxis(b, 'x', 'vx', b.vx * s, h);
-    slideAxis(b, 'z', 'vz', b.vz * s, h);
+    slideAxis(level, b, 'x', 'vx', b.vx * s, h);
+    slideAxis(level, b, 'z', 'vz', b.vz * s, h);
     b.vy -= MOVE.gravity * s;
-    const fl = floorBelow(b.x, b.y, b.z);
+    const fl = floorBelow(level, b.x, b.y, b.z);
     const ny = b.y + b.vy * s;
     if (b.vy <= 0 && (ny <= fl || (was && b.y - fl <= MOVE.step))) {
       if (!b.grounded) b.landed = -b.vy;
       b.y = fl; b.vy = 0; b.grounded = true;
+      const pad = b.y < 0.1 && level.pads.find(q => Math.hypot(b.x - q.x, b.z - q.z) < q.r);
+      if (pad) { b.vy = pad.v; b.grounded = false; b.launched = true; }
     } else {
       b.grounded = false;
-      if (b.vy > 0 && overlap(b.x, ny, b.z, h) >= 0) b.vy = 0; else b.y = ny;
+      if (b.vy > 0 && overlap(level, b.x, ny, b.z, h) >= 0) b.vy = 0; else b.y = ny;
     }
   }
 }

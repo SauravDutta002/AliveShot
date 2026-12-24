@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useStore, set } from './store.js';
+import { useStore, set, get } from './store.js';
 import { net } from './net.js';
 import { hello, refreshAccount } from './account.js';
 import { music } from './game/music.js';
@@ -30,7 +30,7 @@ export default function App() {
         const { Game } = await import('./game/Game.js');
         if (dead) return;
         g = new Game(canvas.current); setGame(g);
-        if (import.meta.env.DEV || location.hash === '#debug') Object.assign(window, { game: g, net, music, setStore: set });
+        if (import.meta.env.DEV || location.hash === '#debug') Object.assign(window, { game: g, net, music, setStore: set, getStore: get });
       } catch (e) { console.error(e); setFail('This browser could not start WebGL 2. Turn on hardware acceleration, or try an up-to-date Chrome, Edge or Firefox.'); }
     })();
     return () => { dead = true; g?.dispose(); };
@@ -40,7 +40,7 @@ export default function App() {
     <>
       <canvas ref={canvas} className="stage" />
       {!game && <div className="loading"><b>ALIVESHOT</b><p role="status">{fail || 'Loading the harbor…'}</p></div>}
-      {game && phase === 'menu' && !admin && <Menu />}
+      {game && phase === 'menu' && !admin && <Menu game={game} />}
       {game && phase === 'lobby' && <Lobby game={game} />}
       {game && phase === 'play' && <Hud game={game} />}
       {game && phase === 'end' && <End game={game} />}

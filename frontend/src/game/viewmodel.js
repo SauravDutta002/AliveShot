@@ -58,8 +58,8 @@ export class ViewModel {
   constructor(env, flashTex) {
     this.scene = new THREE.Scene(); this.scene.environment = env; this.scene.environmentIntensity = 0.75;
     this.camera = new THREE.PerspectiveCamera(52, 1, 0.01, 10);
-    this.sun = new THREE.DirectionalLight(0xffc48a, 3); this.fill = new THREE.HemisphereLight(0x9fc3e0, 0x8a6a4c, 0.7);
-    this.flashLight = new THREE.PointLight(0xffa850, 0, 1.6, 1.6); this.scene.add(this.sun, this.sun.target, this.fill, this.flashLight);
+    this.sun = new THREE.DirectionalLight(0xffc48a, 3); 
+    this.flashLight = new THREE.PointLight(0xffa850, 0, 1.6, 1.6); this.scene.add(this.sun, this.sun.target, this.flashLight);
     this.root = new THREE.Group(); this.scene.add(this.root);
     this.guns = buildGun.map(f => { const g = f(); g.visible = false; this.root.add(g); return g; });
     this.nade = buildNade(); this.nade.visible = false; this.scene.add(this.nade);
@@ -70,6 +70,8 @@ export class ViewModel {
     this.bob = 0; this.reload = null; this.cycle = null; this.slide = 0; this.throwT = 1; this.fl = 0; this.land = 0; this.lv = 0; this.sprint = 0; this.cues = [];
     this.guns[0].visible = true; this.tmp = V(); this.tmp2 = V();
   }
+  /** Same sky and sun as the map. */
+  light(look, sun) { this.scene.environment = look.env; this.scene.environmentIntensity = look.envIntensity; this.sun.color.copy(sun.color); this.power = sun.intensity; }
   setTeam(t) {
     if (this.team === t) return; this.team = t;
     for (const h of [this.R, this.L]) if (h) { this.scene.remove(h.hand, h.arm); h.hand.geometry.dispose(); h.arm.geometry.dispose(); }
@@ -150,7 +152,7 @@ export class ViewModel {
 
     this.fl -= dt; this.flash.visible = this.fl > 0; this.flashLight.intensity = this.fl > 0 ? 2.5 : 0; this.flashLight.position.set(0.1, 0, -0.7);
     // light the gun by the world sun: rotate the direction into camera space
-    this.sun.position.copy(s.sunDir).applyQuaternion(this.tmpQ ? this.tmpQ.copy(s.quat).invert() : (this.tmpQ = s.quat.clone().invert())); this.sun.intensity += ((s.lit ? 3.4 : 0.35) - this.sun.intensity) * Math.min(1, dt * 7);
+    this.sun.position.copy(s.sunDir).applyQuaternion(this.tmpQ ? this.tmpQ.copy(s.quat).invert() : (this.tmpQ = s.quat.clone().invert())); this.sun.intensity += ((s.lit ? this.power : 0) - this.sun.intensity) * Math.min(1, dt * 7);
   }
 }
 ViewModel.RQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.3, 0, 0));
