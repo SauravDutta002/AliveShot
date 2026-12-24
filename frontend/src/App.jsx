@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore, set } from './store.js';
 import { net } from './net.js';
 import { hello, refreshAccount } from './account.js';
+import { music } from './game/music.js';
+import MusicButton from './ui/MusicButton.jsx';
 import Admin from './ui/Admin.jsx';
 import TouchEditor from './ui/TouchEditor.jsx';
 import Menu from './ui/Menu.jsx';
@@ -12,6 +14,8 @@ import End from './ui/End.jsx';
 export default function App() {
   const canvas = useRef(null), [game, setGame] = useState(null), [fail, setFail] = useState('');
   const phase = useStore(s => s.phase), admin = useStore(s => s.admin && s.user?.admin), editing = useStore(s => s.editing);
+  const loud = useStore(s => s.settings.music * s.settings.vol), calm = phase === 'menu' || phase === 'lobby';
+  useEffect(() => { if (game) music.level(calm ? loud : 0); }, [game, calm, loud]);
   useEffect(() => { if (phase === 'menu' || phase === 'end') { const t = setTimeout(refreshAccount, 1500); return () => clearTimeout(t); } }, [phase]);
 
   useEffect(() => {
@@ -26,7 +30,7 @@ export default function App() {
         const { Game } = await import('./game/Game.js');
         if (dead) return;
         g = new Game(canvas.current); setGame(g);
-        if (import.meta.env.DEV || location.hash === '#debug') Object.assign(window, { game: g, net, setStore: set });
+        if (import.meta.env.DEV || location.hash === '#debug') Object.assign(window, { game: g, net, music, setStore: set });
       } catch (e) { console.error(e); setFail('This browser could not start WebGL 2. Turn on hardware acceleration, or try an up-to-date Chrome, Edge or Firefox.'); }
     })();
     return () => { dead = true; g?.dispose(); };
@@ -41,6 +45,7 @@ export default function App() {
       {game && phase === 'play' && <Hud game={game} />}
       {game && phase === 'end' && <End game={game} />}
       {admin && phase === 'menu' && <Admin />}
+      {game && calm && !admin && <MusicButton />}
       {editing && <TouchEditor />}
     </>
   );

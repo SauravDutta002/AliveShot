@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem('aliveshot') || '{}'); } catch { return {}; } })();
-export const DEFAULT_SETTINGS = { sens: 1, fov: 82, vol: 0.7, quality: 'auto', fps: false, touchSens: 1, autofire: false, layout: {}, btnOpacity: 0.85, cross: 'cross', crossColor: '#ffffff', crossSize: 1 };
+export const DEFAULT_SETTINGS = { sens: 1, fov: 82, vol: 0.7, music: 0.5, quality: 'auto', fps: false, touchSens: 1, autofire: false, layout: {}, btnOpacity: 0.85, cross: 'cross', crossColor: '#ffffff', crossSize: 1 };
 
 let state = {
   conn: 'connecting', lan: null, ready: false, error: '', name: saved.name || '', settings: { ...DEFAULT_SETTINGS, ...saved.settings },

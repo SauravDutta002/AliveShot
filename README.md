@@ -30,6 +30,9 @@ Rooms hold real players only, up to 12. Teams can be any split, such as 1 v 3, a
 Players pick a side in the lobby, and can switch during a match from the pause menu or after it on the results screen.
 "Play now against bots" on the menu is separate, for practice.
 
+The menu and lobby theme is `frontend/src/assets/theme.mp3`, an original piece whose source is `frontend/tools/theme.js`.
+Replace the file to change the music, and update `LEAD` and `LOOP` in `frontend/src/game/music.js` to match its length.
+
 ## Playing on a phone
 
 Open the invite link and turn the phone sideways. Left thumb moves (push far forward to sprint), right thumb looks,

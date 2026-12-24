@@ -15,6 +15,7 @@ export default function Settings({ game }) {
       {touch && <div className="row"><span>Button layout</span><button className="btn wide" onClick={() => set({ editing: true })}>Move and resize buttons</button></div>}
       {slider('fov', 'Field of view', 65, 105, 1, v => v + '°')}
       {slider('vol', 'Volume', 0, 1, 0.05, v => Math.round(v * 100) + '%')}
+      {slider('music', 'Menu music', 0, 1, 0.05, v => v ? Math.round(v * 100) + '%' : 'Off')}
       <div className="row"><span>Graphics</span>
         <div className="seg" role="group" aria-label="Graphics quality">{['auto', 'low', 'medium', 'high'].map(q => <button key={q} aria-pressed={s.quality === q} onClick={() => put('quality', q)}>{q[0].toUpperCase() + q.slice(1)}</button>)}</div>
       </div>

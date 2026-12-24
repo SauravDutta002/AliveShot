@@ -43,18 +43,21 @@ export function handleApi(req, res, url, origins, live) {
   return true;
 }
 
-async function adminData(req, live) {
+export async function adminData(req, live) {
   let tz = new URL(req.url, 'http://x').searchParams.get('tz') || 'UTC';
   try { new Intl.DateTimeFormat('en', { timeZone: tz }); } catch { tz = 'UTC'; }
-  const [days, totals, peaks, accounts] = await Promise.all([
+  const [days, totals, peaks, accounts, hours, matches] = await Promise.all([
     q(`with d as (select generate_series((now() at time zone $1)::date - 13, (now() at time zone $1)::date, interval '1 day')::date as day),
        v as (select (hour at time zone $1)::date as day, count(distinct visitor)::int visitors, (count(distinct visitor) filter (where played))::int players from visits where hour > now() - interval '15 days' group by 1),
        m as (select (ended_at at time zone $1)::date as day, count(*)::int matches from matches where ended_at > now() - interval '15 days' group by 1)
        select to_char(d.day, 'YYYY-MM-DD') as day, coalesce(players, 0) players, coalesce(visitors, 0) visitors, coalesce(matches, 0) matches from d left join v using (day) left join m using (day) order by d.day`, [tz]),
-    q(`select (select count(*)::int from users) accounts, (select count(*)::int from matches) matches, (select count(distinct visitor)::int from visits where played) players`),
+    q(`select (select count(*)::int from users) accounts, (select count(*)::int from users where created_at >= date_trunc('day', now() at time zone $1) at time zone $1) "newAccounts", (select count(*)::int from matches) matches, (select count(distinct visitor)::int from visits where played) players`, [tz]),
     q(`select coalesce(max(playing), 0)::int peak, coalesce(max(playing) filter (where at >= date_trunc('day', now() at time zone $1) at time zone $1), 0)::int today from samples`, [tz]),
-    q(`select username as name, case when google_sub is null then 'Password' else 'Google' end as via, kills, deaths, wins, matches, play_seconds as seconds, created_at as created, last_seen as seen from users order by last_seen desc limit 100`),
+    q(`select username as name, case when google_sub is null then 'Password' else 'Google' end as via, kills, deaths, wins, matches, play_seconds as seconds, created_at as created, last_seen as seen from users order by last_seen desc limit 500`),
+    q(`with h as (select generate_series(date_trunc('hour', now()) - interval '23 hours', date_trunc('hour', now()), interval '1 hour') as hour)
+       select h.hour, count(distinct visitor)::int visitors, (count(distinct visitor) filter (where played))::int players from h left join visits using (hour) group by 1 order by 1`),
+    q(`select id::int, code, humans, bots, ember, tide, seconds, ended_at as ended from matches order by ended_at desc limit 50`),
   ]);
   const now = live.playing; // samples are taken once a minute, so include this moment
-  return { live, days: days.rows, totals: totals.rows[0], peak: { ever: Math.max(now, peaks.rows[0].peak), today: Math.max(now, peaks.rows[0].today) }, accounts: accounts.rows };
+  return { live, days: days.rows, totals: totals.rows[0], peak: { ever: Math.max(now, peaks.rows[0].peak), today: Math.max(now, peaks.rows[0].today) }, accounts: accounts.rows, hours: hours.rows, matches: matches.rows };
 }
