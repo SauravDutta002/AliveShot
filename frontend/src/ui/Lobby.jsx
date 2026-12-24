@@ -1,0 +1,60 @@
+import { useState } from 'react';
+import { useStore } from '../store.js';
+import { net } from '../net.js';
+import { OPTIONS, TEAMS } from '../shared/config.js';
+import { Chat } from './Hud.jsx';
+
+export function inviteLink(code, lan) {
+  const u = new URL(location.href); u.hash = ''; u.search = '?room=' + code;
+  // friends cannot open "localhost", so hand out this computer's network address
+  if (['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) && lan) u.hostname = lan;
+  return u.href;
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {
+    const t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = 0; document.body.append(t); t.select(); const ok = document.execCommand('copy'); t.remove(); return ok;
+  }
+}
+export function Invite({ code }) {
+  const lan = useStore(s => s.lan), [done, setDone] = useState(false), link = inviteLink(code, lan);
+  return (
+    <div className="invite"><span className="code" aria-label={'Room code ' + code.split('').join(' ')}>{code}</span>
+      <div><code>{link}</code><button className="btn" onClick={async () => { if (await copy(link)) { setDone(true); setTimeout(() => setDone(false), 1800); } }}>{done ? 'Link copied' : 'Copy invite link'}</button></div></div>
+  );
+}
+const LABEL = {
+  minutes: ['Match time', v => v + ' min'], limit: ['Kill limit', v => (v ? v : 'None')], size: ['Fill teams with bots', v => (v ? `${v} v ${v}` : 'No bots')], skill: ['Bot skill', v => ['Easy', 'Normal', 'Hard'][v]],
+};
+export default function Lobby({ game }) {
+  const lobby = useStore(s => s.lobby), me = useStore(s => s.me);
+  if (!lobby) return null;
+  const host = lobby.host === me, mine = lobby.players.find(p => p.id === me)?.team, hostName = lobby.players.find(p => p.id === lobby.host)?.name;
+  const empty = [0, 1].some(t => !lobby.players.some(p => p.team === t));
+  return (
+    <main className="lobby">
+      <header><Invite code={lobby.code} /><button className="btn quiet" onClick={() => game.leave()}>Leave room</button></header>
+      <div className="teams">
+        {TEAMS.map((t, i) => {
+          const list = lobby.players.filter(p => p.team === i).sort((a, b) => a.bot - b.bot);
+          return (
+            <section key={t.name} className={'team t' + i}>
+              <h2>{t.name}<small>{list.length}</small></h2>
+              <ul>{list.map(p => <li key={p.id} className={(p.bot ? 'bot' : '') + (p.id === me ? ' me' : '')}>{p.name}<span>{p.bot ? 'Bot' : p.id === lobby.host ? 'Host' : ''}</span></li>)}{!list.length && <li className="bot">No one yet</li>}</ul>
+              {mine !== i && <button className="btn" onClick={() => net.send({ t: 'team', team: i })}>Join {t.name}</button>}
+            </section>
+          );
+        })}
+        <section className="panel rules">
+          <h2>Match</h2>
+          {Object.entries(LABEL).map(([k, [label, f]]) => (
+            <div className="opt" key={k}><span id={'o-' + k}>{label}</span>
+              {host ? <select aria-labelledby={'o-' + k} value={lobby.opt[k]} onChange={e => net.send({ t: 'opt', k, v: +e.target.value })}>{OPTIONS[k].map(v => <option key={v} value={v}>{f(v)}</option>)}</select> : <b>{f(lobby.opt[k])}</b>}</div>
+          ))}
+          {host ? <button className="btn main" disabled={empty} onClick={() => net.send({ t: 'start' })}>Start match</button> : <p className="wait">Waiting for {hostName} to start the match.</p>}
+          {host && empty && <p className="wait">Both teams need at least one player. Add bots or switch sides.</p>}
+        </section>
+      </div>
+      <Chat inline />
+    </main>
+  );
+}

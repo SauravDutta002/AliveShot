@@ -1,0 +1,16 @@
+# Render blueprint: New > Blueprint > pick this repo.
+services:
+  - type: web
+    name: aliveshot-server
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Optional: only accept players coming from your site
+      # - key: ALLOWED_ORIGINS
+      #   value: https://your-game.vercel.app

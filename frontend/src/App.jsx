@@ -1,0 +1,40 @@
+import { useEffect, useRef, useState } from 'react';
+import { useStore, set } from './store.js';
+import { net } from './net.js';
+import Menu from './ui/Menu.jsx';
+import Lobby from './ui/Lobby.jsx';
+import Hud from './ui/Hud.jsx';
+import End from './ui/End.jsx';
+
+export default function App() {
+  const canvas = useRef(null), [game, setGame] = useState(null), [fail, setFail] = useState('');
+  const phase = useStore(s => s.phase);
+
+  useEffect(() => {
+    let g, dead = false;
+    net.connect();
+    (async () => {
+      // stencils on the containers use the web font, so wait for it (but not forever)
+      await Promise.race([Promise.all(['900 40px "Saira Condensed"', '700 20px "Saira Condensed"'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 2500))]).catch(() => {});
+      if (dead) return;
+      try {
+        const { Game } = await import('./game/Game.js');
+        if (dead) return;
+        g = new Game(canvas.current); setGame(g);
+        if (import.meta.env.DEV || location.hash === '#debug') Object.assign(window, { game: g, net, setStore: set });
+      } catch (e) { console.error(e); setFail('This browser could not start WebGL 2. Turn on hardware acceleration, or try an up-to-date Chrome, Edge or Firefox.'); }
+    })();
+    return () => { dead = true; g?.dispose(); };
+  }, []);
+
+  return (
+    <>
+      <canvas ref={canvas} className="stage" />
+      {!game && <div className="loading"><b>ALIVESHOT</b><p role="status">{fail || 'Loading the harbor…'}</p></div>}
+      {game && phase === 'menu' && <Menu />}
+      {game && phase === 'lobby' && <Lobby game={game} />}
+      {game && phase === 'play' && <Hud game={game} />}
+      {game && phase === 'end' && <End game={game} />}
+    </>
+  );
+}

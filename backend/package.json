@@ -1,0 +1,19 @@
+{
+  "name": "aliveshot-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AliveShot game server",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "checkmap": "node tools/checkmap.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}

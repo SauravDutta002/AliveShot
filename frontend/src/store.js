@@ -1,0 +1,25 @@
+import { useSyncExternalStore } from 'react';
+
+const saved = (() => { try { return JSON.parse(localStorage.getItem('aliveshot') || '{}'); } catch { return {}; } })();
+export const DEFAULT_SETTINGS = { sens: 1, fov: 82, vol: 0.7, quality: 'auto', fps: false, touchSens: 1, autofire: false };
+
+let state = {
+  conn: 'connecting', lan: null, ready: false, error: '', name: saved.name || '', settings: { ...DEFAULT_SETTINGS, ...saved.settings },
+  touch: matchMedia('(pointer: coarse)').matches, aiming: false, low: false,
+  me: 0, lobby: null, phase: 'menu', // menu | lobby | play | end
+  locked: false, chatOpen: false, showScores: false, showSettings: false,
+  hp: 100, mag: 30, res: 120, w: 0, nades: 2, reloading: 0, scoped: false, dead: null, protect: false,
+  score: [0, 0], clock: 0, limit: 0, over: false, count: 0, stats: {}, feed: [], chat: [], banner: null, end: null, fps: 0, ping: 0,
+};
+const subs = new Set();
+export const get = () => state;
+export function set(patch) {
+  let changed = false;
+  for (const k in patch) if (!Object.is(patch[k], state[k])) { changed = true; break; }
+  if (!changed) return;
+  state = { ...state, ...patch };
+  if ('name' in patch || 'settings' in patch) try { localStorage.setItem('aliveshot', JSON.stringify({ name: state.name, settings: state.settings })); } catch { /* private mode */ }
+  subs.forEach(f => f());
+}
+const sub = f => { subs.add(f); return () => subs.delete(f); };
+export const useStore = pick => useSyncExternalStore(sub, () => pick(state));
