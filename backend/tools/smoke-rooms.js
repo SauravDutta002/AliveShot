@@ -34,7 +34,7 @@ ok('leaver is not replaced by a bot', a.last.lobby.players.length === 3);
 await sleep(3500);
 // one point from a self-inflicted grenade, so the match does not go to overtime
 const at = d.last.n.p.find(p => p[0] === id(d));
-for (let i = 0; i < 2; i++) { d.send({ t: 'nade', o: [at[1], 1.6, at[3]], v: [0, 0.5, 0] }); await sleep(50); }
+for (let i = 0; i < 2; i++) { d.send({ t: 'nade', o: [at[1], 1.6, at[3]], v: [0, 0.5, 0] }); await sleep(650); }
 for (let i = 0; i < 260 && !a.last.end; i++) await sleep(250);
 ok('match ends on time with a winner', a.last.end?.win === 0);
 b.send({ t: 'team', team: 1 }); await sleep(150);

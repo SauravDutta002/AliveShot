@@ -42,27 +42,24 @@ function makeNav(level) {
     }
     return best;
   }
-  const g = new Float32Array(nodes.length), from = new Int32Array(nodes.length), done = new Uint8Array(nodes.length);
+  // the links again as flat lists, which are much quicker to walk through
+  const N = nodes.length, first = new Int32Array(N + 1); nodes.forEach((n, i) => { first[i + 1] = first[i] + n.to.length; }); const L = first[N], next = new Int32Array(L), step = new Float32Array(L), px = new Float32Array(N), pz = new Float32Array(N), row = new Uint8Array(N), up = new Uint8Array(N);
+  nodes.forEach((n, i) => { px[i] = n.x; pz[i] = n.z; row[i] = Math.min(2, Math.floor(n.j / D * 3)); up[i] = n.y > 1.8 ? 1 : 0; n.to.forEach(([m, c], k) => { next[first[i] + k] = m; step[first[i] + k] = c; }); });
+  const g = new Float32Array(N), from = new Int32Array(N), done = new Uint8Array(N), hk = new Float32Array(L + 8), hv = new Int32Array(L + 8);
   /** Waypoints [x, y, z] from a to b, or null. vary makes bots choose different lanes and floors. */
   function path(ax, ay, az, bx, by, bz, vary = false) {
     const s = nearest(ax, ay, az), e = nearest(bx, by, bz); if (s < 0 || e < 0) return null;
     g.fill(Infinity); from.fill(-1); done.fill(0); g[s] = 0;
-    const lane = vary ? [Math.random() * 1.6, Math.random() * 1.6, Math.random() * 1.6] : [0, 0, 0], high = vary ? Math.random() * 1.4 - 0.4 : 0, E = nodes[e], heap = [[0, s]];
-    const push = n => { let i = heap.push(n) - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
-    const pop = () => {
-      const top = heap[0], last = heap.pop();
-      if (heap.length) {
-        heap[0] = last;
-        for (let i = 0; ;) { let m = i; for (const c of [2 * i + 1, 2 * i + 2]) if (c < heap.length && heap[c][0] < heap[m][0]) m = c; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; }
-      }
-      return top[1];
-    };
-    while (heap.length) {
+    const lane = vary ? [Math.random() * 1.6, Math.random() * 1.6, Math.random() * 1.6] : [0, 0, 0], high = vary ? Math.random() * 1.4 - 0.4 : 0, ex = px[e], ez = pz[e]; let size = 0;
+    const push = (k, v) => { let i = size++; while (i) { const p = (i - 1) >> 1; if (hk[p] <= k) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p; } hk[i] = k; hv[i] = v; };
+    const pop = () => { const top = hv[0], k = hk[--size], v = hv[size]; for (let i = 0; ;) { let c = 2 * i + 1; if (c >= size) { hk[i] = k; hv[i] = v; break; } if (c + 1 < size && hk[c + 1] < hk[c]) c++; if (hk[c] >= k) { hk[i] = k; hv[i] = v; break; } hk[i] = hk[c]; hv[i] = hv[c]; i = c; } return top; };
+    push(0, s);
+    while (size) {
       const c = pop(); if (c === e) break;
       if (done[c]) continue; done[c] = 1;
-      for (const [n, step] of nodes[c].to) {
-        const q = nodes[n], cost = g[c] + step * (1 + lane[Math.min(2, Math.floor(q.j / D * 3))] + (q.y > 1.8 ? high : 0));
-        if (cost < g[n]) { g[n] = cost; from[n] = c; push([cost + Math.hypot(q.x - E.x, q.z - E.z) * 0.6, n]); }
+      for (let k = first[c]; k < first[c + 1]; k++) {
+        const n = next[k], cost = g[c] + step[k] * (1 + lane[row[n]] + (up[n] ? high : 0));
+        if (cost < g[n]) { g[n] = cost; from[n] = c; const dx = px[n] - ex, dz = pz[n] - ez; push(cost + Math.sqrt(dx * dx + dz * dz) * 0.6, n); }
       }
     }
     if (e !== s && from[e] < 0) return null;

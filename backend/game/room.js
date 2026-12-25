@@ -1,6 +1,6 @@
 import { WEAPONS, RULES, MOVE, F, OPTIONS, DEFAULTS, GRENADE, TICK, reloadTime } from '../shared/config.js';
 import { MAPS } from '../shared/maps.js';
-import { overlap, rayPlayer, stepNade, NADE_DT } from '../shared/physics.js';
+import { overlap, floorBelow, rayPlayer, stepNade, NADE_DT } from '../shared/physics.js';
 import { thinkBot, resetBot } from './bots.js';
 
 const BOT_NAMES = ['Havoc', 'Mako', 'Bishop', 'Juno', 'Static', 'Rook', 'Cinder', 'Nyx', 'Dingo', 'Vega', 'Tusk', 'Echo', 'Slate', 'Pike', 'Onyx', 'Fable'];
@@ -124,7 +124,7 @@ export class Room {
   /** Accounts keep their kills even if they leave early; matches and wins need the final whistle. */
   saveStats(p, finished, won) { if (p.ws) this.hooks.stats?.(p, { finished, won, seconds: Math.max(0, Math.round((performance.now() - Math.max(this.goAt, p.since || 0)) / 1000)) }); }
   switchTeam(p, team, now) {
-    if ((team !== 0 && team !== 1) || team === p.team) return;
+    if ((team !== 0 && team !== 1) || team === p.team || (this.state !== 'play' && now - (p.flipAt || 0) < 100)) return; p.flipAt = now;
     if (this.state === 'play') {
       const no = m => this.send(p, { t: 'note', m });
       const wait = Math.ceil(((p.switchAt || 0) + RULES.switchWait * 1000 - now) / 1000);
@@ -155,7 +155,7 @@ export class Room {
     Object.assign(p, {
       x: best[0], y: 0, z: best[1], vx: 0, vy: 0, vz: 0, grounded: true, yaw: p.team ? Math.PI / 2 : -Math.PI / 2, pitch: 0,
       hp: RULES.hp, alive: true, flags: 0, ammo: WEAPONS.map(w => ({ mag: w.mag, res: w.reserve })), nades: RULES.nades,
-      reloadUntil: 0, lastFire: 0, budget: 0, protect: Math.max(now, this.goAt) + RULES.protect * 1000, hurtBy: 0, hurtAt: 0, hist: [], lastMove: now,
+      reloadUntil: 0, lastFire: 0, budget: 0, travel: 2, climb: 2, airSince: 0, readyAt: 0, protect: Math.max(now, this.goAt) + RULES.protect * 1000, hurtBy: 0, hurtAt: 0, hist: [], lastMove: now,
     });
     p.damagers.clear();
     if (!p.ws) resetBot(p);
@@ -192,7 +192,7 @@ export class Room {
     }
   }
   onFire(p, m, now) {
-    if (this.state !== 'play' || !p.alive || now < this.goAt || !vec(m.o, 60) || !vec(m.d, 1.01)) return;
+    if (this.state !== 'play' || !p.alive || now < this.goAt || now < p.readyAt || !vec(m.o, 60) || !vec(m.d, 1.01)) return;
     const w = WEAPONS[p.w], a = p.ammo[p.w];
     if (p.reloadUntil && now < p.reloadUntil - 120) return;
     this.finishReload(p, now, true);
@@ -203,10 +203,12 @@ export class Room {
     if (p.budget < gap * 0.92) return;
     p.budget -= gap;
     const len = Math.hypot(...m.d);
-    if (len < 0.9 || Math.hypot(m.o[0] - p.x, m.o[2] - p.z) > 2.2 || Math.abs(m.o[1] - p.y - 1.4) > 1.8) return;
+    if (len < 0.9 || !this.fromHands(p, m.o, 0.8)) return;
     a.mag--;
     this.shoot(p, m.o, m.d.map(v => v / len), Math.max(now - 450, Math.min(now, num(m.rt) ? m.rt : now)), now);
   }
+  /** Shots and throws have to start at the player, not around a corner or behind a wall. */
+  fromHands(p, o, far) { return Math.hypot(o[0] - p.x, o[2] - p.z) < far && o[1] > p.y + 0.6 && o[1] < p.y + 2.3 && this.level.clear(p.x, p.y + 1.05, p.z, o[0], o[1], o[2]); }
   botFire(p, now) {
     const w = WEAPONS[p.w], a = p.ammo[p.w];
     if (now - p.lastFire < 60000 / w.rpm) return false;
@@ -267,18 +269,25 @@ export class Room {
   onMove(p, m, now) {
     if (!p.alive || this.state !== 'play' || !vec(m.p, 90) || !num(m.y) || !num(m.x)) return;
     // switch first, so a corrected position never swallows a weapon change
-    if (Number.isInteger(m.w) && WEAPONS[m.w] && m.w !== p.w) { p.w = m.w; p.reloadUntil = 0; p.budget = 1000; }
-    const [x, y, z] = m.p, dt = Math.min(1, (now - p.lastMove) / 1000);
-    const flat = Math.hypot(x - p.x, z - p.z), limit = MOVE.slide * 1.25 * dt + 1.2;
-    const frozen = now < this.goAt && flat > 0.6 + 0.2 * dt;
-    if (frozen || flat > limit || y - p.y > (this.level.pads.length ? 15 : 9) * dt + 1 || y < -0.1 || Math.abs(x) > this.level.ARENA.x || Math.abs(z) > this.level.ARENA.z || overlap(this.level, x, y + 0.05, z, 1.0, MOVE.radius - 0.1) >= 0) {
+    if (Number.isInteger(m.w) && WEAPONS[m.w] && m.w !== p.w) { p.w = m.w; p.reloadUntil = 0; p.budget = 1000; p.readyAt = now + 200; }
+    const [x, y, z] = m.p, dt = Math.min(1, (now - p.lastMove) / 1000), up = y - p.y;
+    // Distance is saved up over time and spent by moving. A late bundle of moves is fine, but nobody is faster than the rules on average.
+    p.travel = Math.min(11, p.travel + MOVE.slide * 1.08 * dt); p.climb = Math.min(5, p.climb + (this.level.pads.length ? 15 : 9) * dt); p.lastMove = now;
+    const flat = Math.hypot(x - p.x, z - p.z), frozen = now < this.goAt && flat > 0.6 + 0.2 * dt;
+    // time off the ground: the longest jump or launch lands well before this
+    const high = y > 0.6 && y - floorBelow(this.level, x, y + 0.1, z) > 0.6; if (!high) p.airSince = 0; else p.airSince ||= now;
+    if (p.airSince && now - p.airSince > 4000) { const f = floorBelow(this.level, p.x, p.y, p.z); p.airSince = 0; p.y = f; p.fixAt = now; return this.send(p, { t: 'fix', p: [p.x, f, p.z] }); }
+    if (frozen || flat > p.travel || up > p.climb || this.blocked(p, x, y, z, flat) || y < -0.1 || Math.abs(x) > this.level.ARENA.x || Math.abs(z) > this.level.ARENA.z || overlap(this.level, x, y + 0.05, z, 1.0, MOVE.radius - 0.1) >= 0) {
       if (now - (p.fixAt || 0) > 250) { p.fixAt = now; this.send(p, { t: 'fix', p: [p.x, p.y, p.z] }); }
       return;
     }
+    p.travel -= flat; if (up > 0) p.climb -= up;
     p.vx = dt ? (x - p.x) / Math.max(dt, 0.01) : 0; p.vz = dt ? (z - p.z) / Math.max(dt, 0.01) : 0;
     p.x = x; p.y = Math.max(0, y); p.z = z; p.yaw = m.y; p.pitch = Math.max(-1.57, Math.min(1.57, m.x));
-    p.flags = (m.f | 0) & 31; p.lastMove = now;
+    p.flags = (m.f | 0) & 31;
   }
+  /** Looks for a wall between the last spot and the new one. */
+  blocked(p, x, y, z, flat) { const n = Math.ceil(flat / 0.3), h = Math.max(p.y, y) + 0.5; for (let i = 1; i < n; i++) if (overlap(this.level, p.x + (x - p.x) * i / n, h, p.z + (z - p.z) * i / n, 0.6, 0.12) >= 0) return true; return false; }
   onMessage(p, m) {
     const now = performance.now();
     switch (m.t) {
@@ -286,8 +295,7 @@ export class Room {
       case 'fire': return this.onFire(p, m, now);
       case 'reload': if (p.alive) this.reload(p, now); return;
       case 'nade':
-        if (this.state === 'play' && p.alive && now >= this.goAt && vec(m.o, 60) && vec(m.v, 30) && Math.hypot(...m.v) < 30 &&
-          Math.hypot(m.o[0] - p.x, m.o[2] - p.z) < 2.2 && Math.abs(m.o[1] - p.y - 1.4) < 1.8) this.throwNade(p, m.o, m.v, now);
+        if (this.state === 'play' && p.alive && now >= this.goAt && vec(m.o, 60) && vec(m.v, 30) && Math.hypot(...m.v) < 30 && this.fromHands(p, m.o, 1.6) && now - (p.tossAt || 0) > 500) p.tossAt = now, this.throwNade(p, m.o, m.v, now);
         return;
       case 'ping': if (num(m.r)) p.ping = Math.max(0, Math.min(999, Math.round(m.r))); return this.send(p, { t: 'pong', c: m.c, s: now });
       case 'chat': {
@@ -298,7 +306,7 @@ export class Room {
       case 'team': return this.switchTeam(p, m.team, now);
     }
     if (p.id !== this.host) return;
-    if (m.t === 'opt' && this.state === 'lobby' && Object.hasOwn(OPTIONS, m.k) && OPTIONS[m.k].includes(m.v) && (this.bots || (m.k !== 'size' && m.k !== 'skill'))) { this.opt[m.k] = m.v; this.fillBots(); this.castLobby(); }
+    if (m.t === 'opt' && (this.state === 'lobby' || (this.state === 'end' && m.k === 'map')) && Object.hasOwn(OPTIONS, m.k) && OPTIONS[m.k].includes(m.v) && (this.bots || (m.k !== 'size' && m.k !== 'skill'))) { this.opt[m.k] = m.v; this.fillBots(); this.castLobby(); }
     else if (m.t === 'start' && this.state !== 'play' && this.ready) this.start();
     else if (m.t === 'tolobby' && this.state === 'end') this.toLobby();
   }

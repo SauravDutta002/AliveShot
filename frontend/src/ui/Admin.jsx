@@ -78,6 +78,13 @@ function Matches({ list }) {
     </section>
   );
 }
+function Security({ list }) {
+  return (
+    <section className="block"><h2>Security</h2><p>Who opened this panel, who was refused, and where password guessing was stopped. Only part of each address is kept, for 90 days.</p>
+      {list.length ? <div className="scroll"><table><thead><tr><th>When</th><th>What happened</th><th>Name</th><th>Address</th></tr></thead><tbody>{list.map(e => <tr key={e.id}><td>{ago(e.at)}</td><td>{e.event}</td><td>{e.who}</td><td>{e.address}</td></tr>)}</tbody></table></div> : <p>Nothing has happened yet.</p>}
+    </section>
+  );
+}
 export default function Admin() {
   const [data, setData] = useState(null), [err, setErr] = useState(''), [tab, setTab] = useState('over');
   useEffect(() => {
@@ -91,8 +98,8 @@ export default function Admin() {
       {err && <p className="status bad" role="alert">{err}{data && ' The numbers below may be out of date.'}</p>}{!data && !err && <p>Loading…</p>}
       {data && <>
         <div className={'now' + (data.live.playing ? ' busy' : '')}><b>{n(data.live.playing)}</b><div><h2>playing right now</h2><p>{n(data.live.online)} with the game open, {n(data.live.rooms.length)} {data.live.rooms.length === 1 ? 'room' : 'rooms'} open. Counts include you. Updates every 10 seconds.</p></div></div>
-        <nav>{[['over', 'Overview'], ['acc', 'Accounts'], ['match', 'Matches']].map(([k, l]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}>{l}</button>)}</nav>
-        {tab === 'over' ? <Overview data={data} /> : tab === 'acc' ? <Accounts list={data.accounts} total={data.totals.accounts} /> : <Matches list={data.matches} />}
+        <nav>{[['over', 'Overview'], ['acc', 'Accounts'], ['match', 'Matches'], ['sec', 'Security']].map(([k, l]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}>{l}</button>)}</nav>
+        {tab === 'over' ? <Overview data={data} /> : tab === 'acc' ? <Accounts list={data.accounts} total={data.totals.accounts} /> : tab === 'sec' ? <Security list={data.security || []} /> : <Matches list={data.matches} />}
       </>}
     </div></main>
   );

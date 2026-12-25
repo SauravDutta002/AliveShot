@@ -95,7 +95,8 @@ export function buildWorld(renderer, def, light, q) {
   const giMap = new THREE.DataTexture(fl.data, fl.nx, fl.nz); giMap.magFilter = giMap.minFilter = THREE.LinearFilter; giMap.needsUpdate = true;
   const uniforms = { giMap: { value: giMap }, paintMap: { value: paintMap }, giArea: { value: new THREE.Vector4(fl.x, fl.z, fl.w, fl.d) }, paintArea: { value: new THREE.Vector4(...area) } };
   (kit.floors || []).forEach((f, i) => {
-    let g; if (f.shape) { g = new THREE.ShapeGeometry(f.shape, 24); g.rotateX(Math.PI / 2); g.index.array.reverse?.(); const n = g.attributes.normal; for (let j = 0; j < n.count; j++) n.setXYZ(j, 0, 1, 0); }
+    let g; if (f.shape) { g = new THREE.ShapeGeometry(f.shape, 24); // one outline or a list of them
+      g.rotateX(Math.PI / 2); g.index.array.reverse?.(); const n = g.attributes.normal; for (let j = 0; j < n.count; j++) n.setXYZ(j, 0, 1, 0); }
     else { const [x0, z0, x1, z1] = f.rect; g = new THREE.PlaneGeometry(x1 - x0, z1 - z0); g.rotateX(-Math.PI / 2); g.translate((x0 + x1) / 2, 0, (z0 + z1) / 2); }
     const p = g.attributes.position, uv = g.attributes.uv; for (let j = 0; j < p.count; j++) uv.setXY(j, p.getX(j) / f.tile, -p.getZ(j) / f.tile);
     const mesh = still(new THREE.Mesh(g)); mesh.position.y = i * 0.004; mesh.updateMatrix(); mesh.receiveShadow = true; swaps.push([mesh, full => { const set = mats(full), key = 'floor' + i; return set.made[key] ??= Object.assign(set.ground(f.surf, f.col || [1, 1, 1], uniforms), { polygonOffset: i > 0, polygonOffsetFactor: -i, polygonOffsetUnits: -i * 2 }); }]);
@@ -110,6 +111,7 @@ export function buildWorld(renderer, def, light, q) {
     shadeAt(x, z) { const i = Math.max(0, Math.min(fl.nx - 1, Math.floor((x - fl.x) / fl.w * fl.nx))), j = Math.max(0, Math.min(fl.nz - 1, Math.floor((z - fl.z) / fl.d * fl.nz))), v = fl.data[(j * fl.nx + i) * 4 + 1] / 255; return v * v * GI_MAX / (def.open || 0.62); },
     update(t) { time.value = t; picks.update(t); this.live?.(t); },
     /** full: bumpy, reflective surfaces. Otherwise plain ones with the same colours and baked light. */
+    ready: () => painter.finish(), // wait for this after building the map and after setFull
     setFull(full) { for (const [mesh, get] of swaps) mesh.material = get(full); },
     setShadow(size) { sun.shadow.mapSize.set(size, size); if (sun.shadow.map) { sun.shadow.map.depthTexture?.dispose(); sun.shadow.map.dispose(); sun.shadow.map = null; } },
     dispose() { root.traverse(o => { o.geometry?.dispose(); }); for (const s of Object.values(sets)) for (const m of Object.values(s.made)) m.dispose(); for (const t of Object.values(painter.made)) t.dispose(); leaves?.dispose(); signs?.dispose(); paintMap.dispose(); giMap.dispose(); background.dispose(); env.dispose(); sun.shadow.map?.dispose(); painter.dispose(); },

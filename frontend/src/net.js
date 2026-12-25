@@ -9,7 +9,7 @@ function serverUrl() {
 }
 export const apiUrl = () => (import.meta.env.VITE_SERVER_URL ? serverUrl().replace(/^ws/, 'http') : '');
 class Net {
-  constructor() { this.on = () => {}; this.opened = () => {}; this.queue = []; this.offset = 0; this.best = Infinity; this.rtt = 0; this.tries = 0; }
+  constructor() { this.early = []; this.on = m => this.early.push(m); /* kept until the game has loaded */ this.opened = () => {}; this.queue = []; this.offset = 0; this.best = Infinity; this.rtt = 0; this.tries = 0; }
   connect() {
     set({ conn: this.tries ? 'waking' : 'connecting' });
     const ws = this.ws = new WebSocket(serverUrl());

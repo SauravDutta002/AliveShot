@@ -18,6 +18,11 @@ create table if not exists users (
 create unique index if not exists users_username on users (lower(username));
 create table if not exists sessions (
   token_hash text primary key, user_id bigint not null references users(id) on delete cascade, expires_at timestamptz not null);
+alter table sessions add column if not exists created_at timestamptz not null default now();
+create index if not exists sessions_user on sessions (user_id);
+create table if not exists security_log (
+  id bigint generated always as identity primary key, at timestamptz not null default now(), event text not null, who text, address text);
+create index if not exists security_log_at on security_log (at);
 create table if not exists visits (
   hour timestamptz not null, visitor text not null, played boolean not null default false, primary key (hour, visitor));
 create table if not exists samples (at timestamptz primary key default now(), online int not null, playing int not null);
@@ -30,10 +35,10 @@ export async function initDb() {
   if (!process.env.DATABASE_URL) { console.log('No DATABASE_URL: accounts and admin panel are off.'); return; }
   const url = new URL(process.env.DATABASE_URL), local = ['localhost', '127.0.0.1'].includes(url.hostname);
   url.search = ''; // TLS is set explicitly below, with certificate checks on
-  pool = new pg.Pool({ connectionString: url.href, ssl: local ? false : { rejectUnauthorized: true }, max: 5, idleTimeoutMillis: 10000, connectionTimeoutMillis: 15000 });
+  pool = new pg.Pool({ connectionString: url.href, ssl: local ? false : { rejectUnauthorized: true }, max: 5, idleTimeoutMillis: 10000, connectionTimeoutMillis: 15000, query_timeout: 15000 });
   pool.on('error', e => console.error('db connection dropped:', e.message));
   const go = async () => {
-    try { await pool.query(SCHEMA); await pool.query('delete from sessions where expires_at < now()'); ready = true; console.log('Database ready'); }
+    try { await pool.query(SCHEMA); await pool.query('delete from sessions where expires_at < now()'); await pool.query("delete from security_log where at < now() - interval '90 days'"); ready = true; console.log('Database ready'); }
     catch (e) { console.error('Database not reachable, retrying:', e.message); setTimeout(go, 20000).unref(); }
   };
   await go();

@@ -3,6 +3,7 @@ import { useStore } from '../store.js';
 import { net } from '../net.js';
 import { OPTIONS, TEAMS } from '../shared/config.js';
 import { MAPS } from '../shared/maps.js';
+import { MapPicker } from './maps.jsx';
 import { Chat } from './Hud.jsx';
 
 export function inviteLink(code, lan) {
@@ -49,7 +50,7 @@ export default function Lobby({ game }) {
         })}
         <section className="panel rules">
           <h2>Match</h2>
-          {Object.entries(LABEL).filter(([k]) => lobby.opt[k] !== undefined && (lobby.bots || (k !== 'size' && k !== 'skill'))).map(([k, [label, f]]) => (
+          {Object.entries(LABEL).filter(([k]) => (k !== 'map' || !host) && lobby.opt[k] !== undefined && (lobby.bots || (k !== 'size' && k !== 'skill'))).map(([k, [label, f]]) => (
             <div className="opt" key={k}><span id={'o-' + k}>{label}</span>
               {host ? <select aria-labelledby={'o-' + k} value={lobby.opt[k]} onChange={e => net.send({ t: 'opt', k, v: +e.target.value })}>{OPTIONS[k].map(v => <option key={v} value={v}>{f(v)}</option>)}</select> : <b>{f(lobby.opt[k])}</b>}</div>
           ))}
@@ -57,6 +58,7 @@ export default function Lobby({ game }) {
           {host && empty && <p className="wait">{lobby.bots ? 'Both teams need at least one player. Add bots or switch sides.' : 'Each team needs at least one player. Send the invite link to a friend. Teams can be uneven, like 1 v 3.'}</p>}
         </section>
       </div>
+      {host && <MapPicker value={lobby.opt.map} onPick={v => net.send({ t: 'opt', k: 'map', v })} />}
       <Chat inline />
     </main>
   );

@@ -5,6 +5,7 @@ import { TEAMS, WEAPONS, RULES, GRENADE } from '../shared/config.js';
 import Settings, { Controls } from './Settings.jsx';
 import { FaHeart, FaShieldHalved } from 'react-icons/fa6';
 import { Cross } from './Cross.jsx';
+import Scope from './Scope.jsx';
 import Touch from './Touch.jsx';
 import { Invite } from './Lobby.jsx';
 
@@ -64,7 +65,8 @@ function Ammo() {
   const w = useStore(s => s.w), mag = useStore(s => s.mag), res = useStore(s => s.res), nades = useStore(s => s.nades), rel = useStore(s => s.reloading), icons = useStore(s => s.icons), W = WEAPONS[w];
   return (
     <div className="ammo">
-      <ul>{WEAPONS.map((x, i) => <li key={x.id} className={i === w ? 'on' : ''}><kbd>{i + 1}</kbd>{icons && <img src={icons[i]} alt={x.name} />}</li>)}<li className={nades ? 'nade' : 'nade none'}><kbd>G</kbd>{icons && <img src={icons[GRENADE]} alt="Grenades" />}<b>{nades}</b></li></ul>
+      <ul key={w}>{WEAPONS.map((x, i) => <li key={x.id} className={i === w ? 'on' : ''}><kbd>{i + 1}</kbd>{icons && <img src={icons[i]} alt={x.name} />}</li>)}</ul>
+      <div className="held">{icons && <img src={icons[w]} alt="" />}<span className={nades ? 'nade' : 'nade none'}>{icons && <img src={icons[GRENADE]} alt="Grenades" />}<b>{nades}</b><kbd>G</kbd></span></div>
       <div className={'count' + (mag <= W.mag * 0.25 ? ' low' : '')}><b>{mag}</b><span>{res}</span></div>
       <p>{W.name}</p><div className="reload">{rel > 0 && <i key={w + '-' + rel + '-' + mag} style={{ animationDuration: rel + 's' }} />}</div>
     </div>
@@ -94,7 +96,7 @@ export default function Hud({ game }) {
   const reg = k => el => { game.ui[k] = el; };
   return (
     <div className={'hud' + (touch ? ' mobile' : '')}>
-      {scoped && <div className="scope"><i /><i /><b /></div>}
+      <div className="hurt" ref={reg('hurt')} />{scoped && <Scope reg={reg} />}
       <Cross reg={reg('cross')} />
       <div className="hitmark" ref={reg('hit')}><i /><i /><i /><i /></div>
       <div className="numbers" ref={reg('numbers')} /><div className="dmg" ref={reg('dmg')} />

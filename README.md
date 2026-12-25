@@ -30,6 +30,15 @@ Rooms hold real players only, up to 12. Teams can be any split, such as 1 v 3, a
 Players pick a side in the lobby, and can switch during a match from the pause menu or after it on the results screen.
 "Play now against bots" on the menu is separate, for practice.
 
+## Maps
+
+Harbor 9, Sky Garden, Azure Bay, Sunstone Fort and Neon Heights (the one night map). The host picks the map on the menu,
+in the lobby, or for the next match on the results screen.
+
+A map has two parts: its walls, spawns and pickups in `backend/shared`, and its looks in `frontend/src/game/maps`.
+After changing either, run `npm run checkmap` in `backend`, then `npm run bake` in `frontend`. Baking works out the soft
+daylight once (it takes a few minutes), so the game does not have to. Commit the files in `frontend/src/assets/light`.
+
 The menu and lobby theme is `frontend/src/assets/theme.mp3`, an original piece whose source is `frontend/tools/theme.js`.
 Replace the file to change the music, and update `LEAD` and `LOOP` in `frontend/src/game/music.js` to match its length.
 
@@ -77,13 +86,21 @@ Copy the client ID to `GOOGLE_CLIENT_ID`. The client secret is not needed.
 
 **Admin with a username:** create the account in the game, then run `npm run make-admin -- <username>` in `backend`.
 Admins see an *Open admin panel* button under their name in the menu.
+For safety it needs a login from the last 12 hours. The *Security* tab lists who opened it and where password guessing was stopped.
+
+## Checks
+
+With the server running, in `backend`: `node tools/smoke.js` (match against bots), `node tools/smoke-rooms.js` (friend rooms)
+and `node tools/smoke-cheat.js` (speed, flying, fire rate and room code guessing are refused, normal play is not).
 
 ## Changing the game
 
 | What | Where |
 | --- | --- |
 | Gun damage, fire rate, recoil, match rules | `backend/shared/config.js` |
-| Map | `backend/shared/map.js`, then `npm run checkmap` in `backend` |
+| Maps | See "Maps" above |
+| Gun models and sights | `frontend/src/game/guns.js` |
+| Sounds | `frontend/src/game/synth.js` |
 | Bot behaviour | `backend/game/bots.js` |
 
 Edit shared code in `backend/shared` only. `npm run dev` and `npm run build` copy it to `frontend/src/shared`;

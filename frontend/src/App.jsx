@@ -7,10 +7,13 @@ import MusicButton from './ui/MusicButton.jsx';
 import Admin from './ui/Admin.jsx';
 import TouchEditor from './ui/TouchEditor.jsx';
 import Menu from './ui/Menu.jsx';
+import Backdrop from './ui/Backdrop.jsx';
+import Prime from './ui/Prime.jsx';
 import Lobby from './ui/Lobby.jsx';
 import Hud from './ui/Hud.jsx';
 import End from './ui/End.jsx';
 
+const DEBUG = import.meta.env.DEV || location.hash === '#debug';
 export default function App() {
   const canvas = useRef(null), [game, setGame] = useState(null), [fail, setFail] = useState('');
   const phase = useStore(s => s.phase), admin = useStore(s => s.admin && s.user?.admin), editing = useStore(s => s.editing);
@@ -30,7 +33,7 @@ export default function App() {
         const { Game } = await import('./game/Game.js');
         if (dead) return;
         g = new Game(canvas.current); setGame(g);
-        if (import.meta.env.DEV || location.hash === '#debug') Object.assign(window, { game: g, net, music, setStore: set, getStore: get });
+        if (DEBUG) Object.assign(window, { game: g, net, music, setStore: set, getStore: get });
       } catch (e) { console.error(e); setFail('This browser could not start WebGL 2. Turn on hardware acceleration, or try an up-to-date Chrome, Edge or Firefox.'); }
     })();
     return () => { dead = true; g?.dispose(); };
@@ -39,13 +42,14 @@ export default function App() {
   return (
     <>
       <canvas ref={canvas} className="stage" />
-      {!game && <div className="loading"><b>ALIVESHOT</b><p role="status">{fail || 'Loading the harbor…'}</p></div>}
-      {game && phase === 'menu' && !admin && <Menu game={game} />}
+      <Backdrop ready={!!game} />
+      {game && calm && <Prime />}
+      {phase === 'menu' && !admin && <Menu game={game} fail={fail} />}
       {game && phase === 'lobby' && <Lobby game={game} />}
       {game && phase === 'play' && <Hud game={game} />}
       {game && phase === 'end' && <End game={game} />}
       {admin && phase === 'menu' && <Admin />}
-      {game && calm && !admin && <MusicButton />}
+      {game && phase === 'lobby' && <MusicButton />}
       {editing && <TouchEditor />}
     </>
   );

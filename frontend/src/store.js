@@ -4,12 +4,12 @@ const saved = (() => { try { return JSON.parse(localStorage.getItem('aliveshot')
 export const DEFAULT_SETTINGS = { sens: 1, fov: 82, vol: 0.7, music: 0.5, map: 0, quality: 'auto', fps: false, touchSens: 1, autofire: false, layout: {}, btnOpacity: 0.85, cross: 'cross', crossColor: '#ffffff', crossSize: 1 };
 
 let state = {
-  conn: 'connecting', lan: null, ready: false, loading: null, error: '', name: saved.name || '', settings: { ...DEFAULT_SETTINGS, ...saved.settings },
+  conn: 'connecting', lan: null, ready: false, loading: null, load: 0, error: '', name: saved.name || '', settings: { ...DEFAULT_SETTINGS, ...saved.settings },
   touch: matchMedia('(pointer: coarse)').matches, aiming: false, low: false,
   user: null, config: null, admin: false, editing: false,
   me: 0, lobby: null, phase: 'menu', // menu | lobby | play | end
   locked: false, chatOpen: false, showScores: false, showSettings: false,
-  hp: 100, mag: 30, res: 120, w: 0, nades: 2, reloading: 0, scoped: false, dead: null, protect: false,
+  hp: 100, mag: 30, res: 120, w: 0, nades: 2, reloading: 0, scoped: false, zoom: 4, dead: null, protect: false,
   score: [0, 0], clock: 0, limit: 0, over: false, count: 0, stats: {}, feed: [], chat: [], banner: null, end: null, fps: 0, ping: 0,
 };
 const subs = new Set();

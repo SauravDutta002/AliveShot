@@ -67,7 +67,7 @@ if (!isMainThread) {
   for (const id of todo) {
     let def; try { def = await load(id); } catch (e) { if (only.length) throw e; if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; continue; }
     const S = scene(def), hash = fingerprint(S.kit); if (!only.length && fs.existsSync(file(id)) && unpack(gunzipSync(fs.readFileSync(file(id)))).hash === hash) { console.log(id, 'light is up to date'); continue; }
-    const t0 = Date.now(), N = S.pts.length, light = new Float32Array(new SharedArrayBuffer(N * 16)), next = new Float32Array(new SharedArrayBuffer(N * 16)), n = Math.max(1, Math.min(8, os.availableParallelism() - 2));
+    const t0 = Date.now(), N = S.pts.length, light = new Float32Array(new SharedArrayBuffer(N * 16)), next = new Float32Array(new SharedArrayBuffer(N * 16)), n = Math.max(1, Math.min(+process.env.WORKERS || 8, os.availableParallelism() - 2));
     const team = await Promise.all(Array.from({ length: n }, (_, k) => new Promise((ok, no) => { const w = new Worker(fileURLToPath(import.meta.url), { argv: process.argv.slice(2), workerData: { id, k, n, light: light.buffer, next: next.buffer } }); w.once('message', () => ok(w)); w.on('error', no); })));
     for (let pass = 0; pass < PASSES; pass++) { await Promise.all(team.map(w => new Promise(ok => { w.once('message', ok); w.postMessage({ pass }); }))); light.set(next); }
     team.forEach(w => w.terminate());

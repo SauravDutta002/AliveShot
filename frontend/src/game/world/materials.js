@@ -49,7 +49,7 @@ export class Materials {
     if (name === 'glow') return new THREE.MeshBasicMaterial({ vertexColors: true });
     if (name === 'neon') return new THREE.MeshBasicMaterial({ vertexColors: true, map: this.signs, transparent: true, depthWrite: false }); // lit signs and screens
     if (name === 'city') return new THREE.MeshBasicMaterial({ vertexColors: true, map: this.painter.get('city').map }); // towers at night, seen by their windows
-    if (name === 'glass') return new THREE.MeshStandardMaterial({ color: 0xcfe6ee, transparent: true, opacity: 0.26, roughness: 0.04, metalness: 0, envMapIntensity: 1.6, depthWrite: false, side: THREE.DoubleSide });
+    if (name === 'glass') return new THREE.MeshStandardMaterial({ color: 0xcfe6ee, transparent: true, opacity: 0.15, roughness: 0.04, metalness: 0, envMapIntensity: 1.6, depthWrite: false, side: THREE.DoubleSide });
     const full = this.full && !far, look = LOOK[name] || [0, 1, 1], opt = { vertexColors: true };
     if (name === 'leaf') Object.assign(opt, { map: this.leaves, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide });
     else if (name === 'sign') Object.assign(opt, { map: this.signs, alphaTest: 0.35 });

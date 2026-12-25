@@ -89,11 +89,17 @@ const SPAN = { plaster: 4, flag: 5, sandstone: 4, sand: 8, marble: 2, wood: 2, p
 
 const vertexShader = 'varying vec2 vu; void main(){ vu=uv; gl_Position=vec4(position.xy,0.,1.); }';
 export class Painter {
-  constructor(renderer, size, aniso) { this.r = renderer; this.size = size; this.aniso = aniso; this.made = {}; this.scene = new THREE.Scene(); this.cam = new THREE.Camera(); this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.quad.frustumCulled = false; this.scene.add(this.quad); }
+  constructor(renderer, size, aniso) { this.r = renderer; this.size = size; this.aniso = aniso; this.made = {}; this.queue = []; this.scene = new THREE.Scene(); this.cam = new THREE.Camera(); this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.quad.frustumCulled = false; this.scene.add(this.quad); }
   draw(size, colorSpace, body) {
     const rt = new THREE.WebGLRenderTarget(size, size, { colorSpace, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: this.aniso });
-    const m = this.quad.material = new THREE.ShaderMaterial({ vertexShader, fragmentShader: LIB + body, depthTest: false, depthWrite: false, toneMapped: false }), old = this.r.getRenderTarget();
-    this.r.setRenderTarget(rt); this.r.render(this.scene, this.cam); this.r.setRenderTarget(old); m.dispose(); return rt.texture;
+    this.queue.push([rt, new THREE.ShaderMaterial({ vertexShader, fragmentShader: LIB + body, depthTest: false, depthWrite: false, toneMapped: false })]); return rt.texture;
+  }
+  /** Paints everything asked for so far. All shaders are built side by side first, which is several times faster than one by one. */
+  async finish() {
+    const list = this.queue.splice(0), R = this.r; if (!list.length) return;
+    const jobs = [THREE.SRGBColorSpace, THREE.NoColorSpace].map(space => { const own = list.filter(([rt]) => rt.texture.colorSpace === space), all = new THREE.Group(); if (!own.length) return null; for (const [, m] of own) all.add(new THREE.Mesh(this.quad.geometry, m)); const old = R.getRenderTarget(); R.setRenderTarget(own[0][0]); const job = R.compileAsync(all, this.cam); R.setRenderTarget(old); return job; });
+    await Promise.race([Promise.all(jobs), new Promise(r => setTimeout(r, 15000))]).catch(e => console.warn(e));
+    const old = R.getRenderTarget(); for (const [rt, m] of list) { this.quad.material = m; R.setRenderTarget(rt); R.render(this.scene, this.cam); m.dispose(); } R.setRenderTarget(old);
   }
   /** { map, normalMap }: normalMap holds the bump direction in rgb and roughness in alpha. */
   get(name) {

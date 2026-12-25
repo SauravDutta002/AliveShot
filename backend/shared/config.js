@@ -1,6 +1,5 @@
 // Tunables shared by the server (authority) and the browser (prediction).
 export const TICK = 30;
-export const INTERP_MS = 100;
 
 export const TEAMS = [
   { name: 'EMBER', color: '#ff7a2f', hex: 0xff7a2f },
@@ -28,7 +27,7 @@ export const WEAPONS = [
   {
     id: 'sniper', name: 'LONGBOW .338', cls: 'Bolt-action sniper', auto: false, dmg: 92, head: 2.5, rpm: 50,
     mag: 5, reserve: 25, reload: 3.1, near: 200, far: 300, min: 1,
-    hip: 0.06, ads: 0, move: 0.05, adsTime: 0.28, adsFov: 17, recoil: [0.055, 0.012], speed: 0.93, scope: true,
+    hip: 0.06, ads: 0, move: 0.05, adsTime: 0.28, adsFov: 17, recoil: [0.055, 0.012], speed: 0.93, scope: true, zoom: [4, 8],
   },
   {
     id: 'pistol', name: 'P-17 SIDEARM', cls: 'Pistol', auto: false, dmg: 34, head: 2, rpm: 400,

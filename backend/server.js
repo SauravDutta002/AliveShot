@@ -7,8 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { Room } from './game/room.js';
+import { navFor } from './game/bots.js';
+import { MAPS } from './shared/maps.js';
 import { initDb, later, dbReady } from './lib/db.js';
-import { handleApi } from './lib/api.js';
+import { handleApi, address } from './lib/api.js';
 import { fromToken } from './lib/accounts.js';
 
 try { process.loadEnvFile(fileURLToPath(new URL('.env', import.meta.url))); } catch { /* hosted: real environment variables */ }
@@ -19,7 +21,14 @@ const HOSTED = !!process.env.RENDER || process.env.NODE_ENV === 'production';
 const ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim().replace(/\/$/, '')).filter(Boolean);
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'frontend', 'dist');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
-const MAX_ROOMS = 200;
+const MAX_ROOMS = 200, MAX_SOCKETS = 1200;
+const SAFE = {
+  'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'strict-origin-when-cross-origin', 'cross-origin-opener-policy': 'same-origin-allow-popups', 'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+  'content-security-policy': "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' ws: wss: https:; frame-src https://accounts.google.com/gsi/; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+};
+/** Counts something per address and says whether it is still within the limit for the time window. */
+function limiter(max, ms) { const seen = new Map(); setInterval(() => seen.clear(), ms).unref(); return k => { const n = (seen.get(k) || 0) + 1; seen.set(k, n); return n <= max; }; }
+const mayCreate = limiter(12, 60000), mayGuess = limiter(20, 60000), mayVisit = limiter(60, 3600000), sockets = new Map(); // address -> open connections
 
 const rooms = new Map();
 const lan = () => Object.values(os.networkInterfaces()).flat()
@@ -38,7 +47,7 @@ const server = http.createServer((req, res) => {
   if (!file.startsWith(DIST + path.sep)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(url === '/' ? 200 : 404, { 'content-type': 'text/plain' }); return res.end(url === '/' ? 'AliveShot server is running.' : 'Not found'); }
-    res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': url.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' });
+    res.writeHead(200, { ...SAFE, 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': url.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache' });
     res.end(data);
   });
 });
@@ -46,7 +55,7 @@ function decodeURIComponentSafe(s) { try { return decodeURIComponent(s); } catch
 
 const wss = new WebSocketServer({
   server, maxPayload: 2048, perMessageDeflate: false,
-  verifyClient: ({ origin }) => !ORIGINS.length || ORIGINS.includes(origin),
+  verifyClient: ({ origin, req }) => (!ORIGINS.length || ORIGINS.includes(origin)) && wss.clients.size < MAX_SOCKETS && (sockets.get(address(req)) || 0) < 40,
 });
 
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -73,7 +82,9 @@ const hooks = {
   ended: (room, seconds) => later('insert into matches (code, humans, bots, ember, tide, seconds) values ($1, $2, $3, $4, $5, $6)', [room.code, room.humans.length, room.players.size - room.humans.length, room.score[0], room.score[1], seconds]),
 };
 
-wss.on('connection', ws => {
+wss.on('connection', (ws, req) => {
+  const from = address(req); sockets.set(from, (sockets.get(from) || 0) + 1); let hellos = 0;
+  ws.on('close', () => { const n = sockets.get(from) - 1; if (n > 0) sockets.set(from, n); else sockets.delete(from); });
   let room = null, player = null, count = 0, windowAt = Date.now();
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
@@ -85,17 +96,19 @@ wss.on('connection', ws => {
   ws.on('message', raw => {
     const now = Date.now();
     if (now - windowAt > 1000) { windowAt = now; count = 0; }
-    if (++count > 200) return;
+    if (++count > 200) { if (count > 600) ws.terminate(); return; }
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
     if (m.t === 'hi') { // visitor id (random, made by the browser) and login, sent on every connect
-      if (typeof m.vid === 'string' && /^[\w-]{8,40}$/.test(m.vid)) { ws.vid = m.vid; seen(ws, false); }
+      if (++hellos > 20) return;
+      if (typeof m.vid === 'string' && /^[\w-]{8,40}$/.test(m.vid) && (ws.vid === m.vid || mayVisit(from))) { ws.vid = m.vid; seen(ws, false); }
       ws.user = null;
       if (m.token && dbReady()) fromToken(m.token).then(u => { ws.user = u ? u.id : null; }).catch(() => {});
       return;
     }
     if (m.t === 'create') {
+      if (!mayCreate(from)) return fail('You are making rooms very quickly. Wait a minute and try again.');
       if (rooms.size >= MAX_ROOMS) return fail('The server is full right now. Try again in a few minutes.');
       leave();
       room = new Room(newCode(), r => rooms.delete(r.code), hooks, m.map);
@@ -104,6 +117,7 @@ wss.on('connection', ws => {
       if (m.quick) room.practice();
     } else if (m.t === 'join') {
       const r = rooms.get(String(m.code ?? '').toUpperCase().trim());
+      if (!r && !mayGuess(from)) return fail('Too many wrong codes. Wait a minute and try again.');
       if (!r) return fail('No room with that code. Check the code, or ask for a new invite.');
       if (r === room) return;
       const p = r.join(ws, m.name);
@@ -119,6 +133,8 @@ setInterval(() => {
 }, 15000);
 
 await initDb();
+// bots' route maps are worked out one by one after the start, not in the middle of somebody's match
+MAPS.forEach((m, i) => setTimeout(() => navFor(m), 1500 + i * 1500).unref());
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`AliveShot server listening on port ${PORT}`);
   if (!HOSTED && fs.existsSync(DIST)) console.log(`  Play here:     http://localhost:${PORT}\n  Same Wi-Fi:    ${lan().map(a => `http://${a}:${PORT}`).join('  ')}`);

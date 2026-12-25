@@ -32,7 +32,7 @@ const fragmentShader = `
       for(float i=0.;i<steps;i++){ vec3 p=v*t; float a=dens(p,5);
         if(a>.01){ float sh=0.; for(float k=1.;k<4.;k++) sh+=dens(p+sun*k*k*.055,4)*(.05+.05*k);
           float beer=exp(-sh*7.5), powder=1.-exp(-a*3.); float h=(p.y-1.5)/1.25;
-          vec3 col=sunCol*(beer*g*(.55+.45*powder)*1.55+.12)+mix(shadow,mid*1.25,h)*(.55+.45*h);
+          vec3 col=sunCol*(beer*g*(.55+.45*powder)*1.55+.12)*(1.-.72*night)+mix(shadow,mid*1.25,h)*(.55+.45*h);
           float al=1.-exp(-a*dt*9.); L+=T*al*col; T*=1.-al; if(T<.02) break; }
         t+=dt; }
       float far=smoothstep(.035,.2,v.y); T=mix(1.,T,far); L=mix(vec3(0.),L,far);

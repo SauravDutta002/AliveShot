@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { raycast } from './level.js';
 import { stepNade, NADE_DT } from '../shared/physics.js';
-import { buildNade, flatten } from './guns.js';
+import { buildNade, gunMaterial } from './guns.js';
 import { audio } from './audio.js';
 
 const r = (a, b) => a + Math.random() * (b - a), HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -25,8 +25,8 @@ class Particles {
     this.pos.needsUpdate = this.col.needsUpdate = this.siz.needsUpdate = true;
   }
 }
-const DUSTC = { container: [0.5, 0.42, 0.36], crate: [0.6, 0.45, 0.28], concrete: [0.62, 0.58, 0.52], sandbag: [0.62, 0.52, 0.36] };
-const METAL = new Set(['container', 'panel', 'steel', 'grate', 'plate', 'barrel', 'truckcab', 'truckbed', 'machine', 'step']);
+const WOOD = [0.6, 0.45, 0.28], DUSTC = { container: [0.5, 0.42, 0.36], crate: WOOD, concrete: [0.62, 0.58, 0.52], sandbag: [0.62, 0.52, 0.36], boat: WOOD, cart: WOOD, table: WOOD, stall: WOOD, deck: WOOD, walk: WOOD, planter: [0.4, 0.42, 0.28], chapel: [0.86, 0.85, 0.82], house: [0.86, 0.85, 0.82], terrace: [0.86, 0.85, 0.82], row: [0.86, 0.85, 0.82] };
+const METAL = new Set(['container', 'panel', 'steel', 'grate', 'plate', 'barrel', 'truckcab', 'truckbed', 'machine', 'step', 'hvac', 'duct', 'rack', 'vend', 'billboard']);
 
 export class Effects {
   constructor(scene, T) {
@@ -39,7 +39,7 @@ export class Effects {
     for (const im of [this.holes, this.shells]) { for (let i = 0; i < im.count; i++) im.setMatrixAt(i, HIDE); im.frustumCulled = false; scene.add(im); }
     // muzzle flashes for other players and two reusable lights
     this.fl = Array.from({ length: 10 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.flash, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3.4, 2.6, 1.7) })); s.visible = false; scene.add(s); return { s, t: 0 }; }); this.fi = 0;
-    this.lights = [0].map(() => { const l = new THREE.PointLight(0xffa24a, 0, 14, 1.7); scene.add(l); return { l, k: 0, d: 20 }; }); this.nades = new Map(); this.nadeModel = flatten(buildNade()); this.shake = 0; this.o = new THREE.Object3D(); this.cam = new THREE.Vector3();
+    this.lights = [0].map(() => { const l = new THREE.PointLight(0xffa24a, 0, 14, 1.7); scene.add(l); return { l, k: 0, d: 20 }; }); this.nades = new Map(); this.nadeModel = new THREE.Mesh(buildNade(1).geometry, gunMaterial()); this.nadeModel.castShadow = true; this.shake = 0; this.o = new THREE.Object3D(); this.cam = new THREE.Vector3();
   }
   light(p, power, decay, boom) { const L = this.lights[0]; if (!boom && L.k > power * 1.5) return; L.l.position.copy(p); L.k = power; L.d = decay; }
   muzzle(p, w, own) { if (!own) { const f = this.fl[this.fi = (this.fi + 1) % 10]; f.s.position.copy(p); f.s.scale.setScalar([0.75, 0.4, 1.2, 0.55, 0.7, 0.55][w] * r(0.8, 1.2)); f.s.material.rotation = r(0, 6); f.s.visible = true; f.t = 0.045; } this.light(p, w === 1 ? 6 : 16, 26); for (let i = 0; i < (w === 2 ? 5 : 1); i++) this.smoke.emit(p.x, p.y, p.z, r(-0.3, 0.3), r(0.1, 0.5), r(-0.3, 0.3), r(0.4, 0.9), 0.08, 0.7, [0.75, 0.7, 0.65], 0.1, -0.2, 2); }
@@ -60,7 +60,7 @@ export class Effects {
     for (let i = 0; i < 26; i++) this.spark.emit(x, y + 0.2, z, r(-4, 4), r(0, 5.5), r(-4, 4), r(0.18, 0.42), r(0.7, 1.7), r(2, 5), [r(2.4, 4), r(0.8, 1.5), 0.22], 0.85, -2, 5);
     for (let i = 0; i < 60; i++) this.spark.emit(x, y + 0.1, z, r(-13, 13), r(1, 12), r(-13, 13), r(0.4, 1.1), r(0.03, 0.075), 0, [5, 2.4, 0.7], 1, 13, 1);
     for (let i = 0; i < 30; i++) { const d = r(0.1, 0.24); this.smoke.emit(x + r(-0.6, 0.6), y + r(0.1, 1), z + r(-0.6, 0.6), r(-3.4, 3.4), r(0.3, 3.6), r(-3.4, 3.4), r(1.1, 2.6), r(0.8, 1.6), r(0.9, 1.8), [d * 1.15, d, d * 0.9], 0.6, -0.5, 2.6); }
-    this.light(p.clone().setY(y + 0.8), 260, 9, true); audio.play('boom', { at: p, ref: 14, gain: 1.5, echo: 0.8 }); this.shake = Math.min(1.4, this.shake + Math.max(0, 1.5 - p.distanceTo(me) / 15));
+    this.light(p.clone().setY(y + 0.8), 260, 9, true); audio.play('boom', { at: p, ref: 14, gain: 1.5 }); this.shake = Math.min(1.4, this.shake + Math.max(0, 1.5 - p.distanceTo(me) / 15));
   }
   update(dt, camera, height) {
     const sc = height / (2 * Math.tan(camera.fov * Math.PI / 360)); this.spark.mat.uniforms.scale.value = this.smoke.mat.uniforms.scale.value = sc; this.spark.update(dt); this.smoke.update(dt);
