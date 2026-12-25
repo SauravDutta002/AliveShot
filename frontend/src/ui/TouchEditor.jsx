@@ -1,3 +1,4 @@
+import { FaHeart } from 'react-icons/fa6';
 import { useRef, useState } from 'react';
 import { useStore, set, get } from '../store.js';
 import { BUTTONS, NAMES, Glyph, place } from './buttons.jsx';
@@ -19,6 +20,8 @@ export default function TouchEditor() {
         <div data-id="stick" className={'stick' + mark('stick')} style={place(layout, 'stick')}><i /></div>
         {BUTTONS.map(([id, label]) => <button type="button" key={id} data-id={id} className={`tb b-${id}${mark(id)}`} style={place(layout, id)} aria-label={label}><Glyph id={id} /></button>)}
         <div data-id="slots" className={'slots' + mark('slots')} style={place(layout, 'slots')}>{WEAPONS.map((w, i) => <button type="button" key={w.id} tabIndex={-1} aria-label={w.name}>{icons && <img src={icons[i]} alt="" />}</button>)}</div>
+        <div data-id="vitals" className={'vitals good' + mark('vitals')} style={place(layout, 'vitals')}><div className="hp"><FaHeart aria-hidden="true" /><b>100</b></div><div className="bar"><i style={{ width: '100%' }} /></div></div>
+        <div data-id="ammo" className={'ammo' + mark('ammo')} style={place(layout, 'ammo')}><div className="count"><b>30</b><span>150</span></div></div>
       </div>
       <div className="tools panel">
         <p>Drag any control. <b>{NAMES[sel]}</b></p>

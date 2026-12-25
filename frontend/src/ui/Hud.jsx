@@ -3,12 +3,16 @@ import { useStore, set, get } from '../store.js';
 import { net } from '../net.js';
 import { TEAMS, WEAPONS, RULES, GRENADE } from '../shared/config.js';
 import Settings, { Controls } from './Settings.jsx';
-import { FaGun, FaHeart, FaShieldHalved } from 'react-icons/fa6';
+import { FaGun, FaHeart, FaRightFromBracket, FaShieldHalved } from 'react-icons/fa6';
 import { gunPicture } from './Guns.jsx';
 import { Cross } from './Cross.jsx';
 import Scope from './Scope.jsx';
 import Touch from './Touch.jsx';
+import { place } from './buttons.jsx';
 import { Invite } from './Lobby.jsx';
+
+/** Where the player put this card on a phone, if they moved it. */
+const useSpot = id => { const touch = useStore(s => s.touch), layout = useStore(s => s.settings.layout); return touch ? place(layout, id) : undefined; };
 
 const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const useTeam = () => useStore(s => s.lobby?.players.find(p => p.id === s.me)?.team ?? 0);
@@ -52,20 +56,20 @@ function Feed() {
   return <ol className="feed">{feed.map(f => <li key={f.key} className={f.mine ? 'mine' : ''}>{!f.self && <b className={'c' + f.kt}>{f.k}</b>}{icons && <img src={icons[f.w]} alt={WEAPONS[f.w]?.name || 'Grenade'} />}{f.head && <i title="Headshot">HS</i>}<b className={'c' + f.vt}>{f.v}</b></li>)}</ol>;
 }
 function Vitals() {
-  const hp = useStore(s => s.hp), protect = useStore(s => s.protect), last = useRef(hp), healing = hp > last.current && hp < 100;
+  const hp = useStore(s => s.hp), protect = useStore(s => s.protect), last = useRef(hp), healing = hp > last.current && hp < 100, spot = useSpot('vitals');
   useEffect(() => { last.current = hp; }, [hp]);
   const state = hp > 60 ? 'good' : hp > 30 ? 'mid' : 'low';
   return (
-    <div className={`vitals ${state}${healing ? ' healing' : ''}`}>
+    <div className={`vitals ${state}${healing ? ' healing' : ''}`} style={spot}>
       <div className="hp"><FaHeart aria-hidden="true" /><b>{hp}</b>{protect && <span><FaShieldHalved aria-hidden="true" /> Protected</span>}</div>
       <div className="bar" role="meter" aria-label="Health" aria-valuenow={hp} aria-valuemin={0} aria-valuemax={100}><u style={{ width: hp + '%' }} /><i style={{ width: hp + '%' }} /></div>
     </div>
   );
 }
 function Ammo() {
-  const w = useStore(s => s.w), mag = useStore(s => s.mag), res = useStore(s => s.res), nades = useStore(s => s.nades), rel = useStore(s => s.reloading), icons = useStore(s => s.icons), W = WEAPONS[w];
+  const w = useStore(s => s.w), mag = useStore(s => s.mag), res = useStore(s => s.res), nades = useStore(s => s.nades), rel = useStore(s => s.reloading), icons = useStore(s => s.icons), W = WEAPONS[w], spot = useSpot('ammo');
   return (
-    <div className="ammo">
+    <div className="ammo" style={spot}>
       <ul key={w}>{WEAPONS.map((x, i) => <li key={x.id} className={i === w ? 'on' : ''}><kbd>{i + 1}</kbd>{icons && <img src={icons[i]} alt={x.name} />}</li>)}</ul>
       <div className="held">{icons && <img src={icons[w]} alt="" />}<span className={nades ? 'nade' : 'nade none'}>{icons && <img src={icons[GRENADE]} alt="Grenades" />}<b>{nades}</b><kbd>G</kbd></span></div>
       <div className={'count' + (mag <= W.mag * 0.25 ? ' low' : '')}><b>{mag}</b><span>{res}</span></div>
@@ -85,10 +89,10 @@ function Pause({ game }) {
     <div className="pause"><div className="panel">
       <button className="btn main" autoFocus onClick={() => game.lock()}>{touch ? 'Resume' : 'Click to play'}</button>
       <button className="btn" onClick={() => set({ guns: true })}><FaGun aria-hidden="true" /> Guns and skins</button><SwitchTeam />{toast && <p className="wait" role="status">{toast.text}</p>}
+      <button className="btn leave" onClick={() => game.leave()}><FaRightFromBracket aria-hidden="true" /> Leave match</button>{hostMe && <p className="note">If you leave, someone else becomes host.</p>}
       <Invite code={code || ''} />
       <nav>{[['set', 'Settings'], ['keys', 'Controls']].map(([k, l]) => <button key={k} aria-expanded={tab === k} onClick={() => setTab(k)}>{l}</button>)}</nav>
       {tab === 'set' ? <Settings game={game} /> : <Controls />}
-      <button className="btn quiet" onClick={() => game.leave()}>{hostMe ? 'Leave match (someone else becomes host)' : 'Leave match'}</button>
     </div></div>
   );
 }

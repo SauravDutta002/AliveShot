@@ -16,7 +16,7 @@ export default function Settings({ game }) {
     <div className="settings">
       {touch ? slider('touchSens', 'Look sensitivity', 0.3, 3, 0.05, v => v.toFixed(2)) : slider('sens', 'Mouse sensitivity', 0.1, 4, 0.05, v => v.toFixed(2))}
       {touch && <label className="row check"><span>Auto-fire on enemies</span><input type="checkbox" checked={s.autofire} onChange={e => put('autofire', e.target.checked)} /></label>}
-      {touch && <div className="row"><span>Button layout</span><button className="btn wide" onClick={() => set({ editing: true })}>Move and resize buttons</button></div>}
+      {touch && <div className="row"><span>Button layout</span><button className="btn wide" onClick={() => set({ editing: true })}>Move buttons, health and bullets</button></div>}
       {slider('fov', 'Field of view', 65, 105, 1, v => v + '°')}
       {slider('vol', 'Volume', 0, 1, 0.05, v => Math.round(v * 100) + '%')}
       {slider('music', 'Menu music', 0, 1, 0.05, v => v ? Math.round(v * 100) + '%' : 'Off')}

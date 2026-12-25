@@ -38,6 +38,13 @@ const SKIN = detail => `
             if( skinFx.w > 3.5 ) { float gl = ( sp.x + sp.y * .7 - fract( skinTime * .17 ) * 2.6 + .7 ) / .016; sG += ( A.rgb * .7 + .1 ) * exp( - gl * gl ); } // a glint runs along polished metal now and then
           } else { diffuseColor.rgb = skinTrim.rgb${detail ? ' * ( .82 + .34 * g1.r )' : ''}; fM = skinTrim.a * .8; sG = skinTrim.rgb * .12 * skinTrim.a; fR = ${detail ? 'mix( .30, fR, .35 )' : '.36'}; }
         }`;
+/** Shader part for uniforms: camouflage, folds and weave in cloth, webbing in nylon. It is tied to each body part, so it moves with it. */
+const CLOTHES = `
+        float wr = .5; { float kd = floor( vFin.z * 8. + .5 );
+          if( kd == 5. ) { float a = n3( vP * vec3( 11., 7.5, 11. ) + 3. ) * .65 + n3( vP * vec3( 24., 17., 24. ) ) * .35, b = n3( vP * vec3( 9., 13., 9. ) + 17. ) * .6 + n3( vP * 31. + 5. ) * .4; diffuseColor.rgb *= mix( 1.12, .58, smoothstep( .50, .54, a ) ); diffuseColor.rgb *= mix( 1., 1.42, smoothstep( .60, .64, b ) ); diffuseColor.rgb *= mix( 1., .5, smoothstep( .66, .69, n3( vP * vec3( 15., 21., 15. ) + 41. ) ) );
+            wr = n3( vP * vec3( 26., 62., 26. ) + n3( vP * 14. ) * 3. ); diffuseColor.rgb *= .84 + .32 * wr; }
+          else if( kd == 1. ) { float w = abs( fract( vP.y * 40. ) - .5 ); wr = smoothstep( .28, .44, w ) * .4; diffuseColor.rgb *= .93 + .2 * wr; }
+        }`;
 /** Reads colour and finish from the vertices. detail: grain, wear and stipple for the first-person view. shade: uniform with the light around the player. body: soldiers, with glowing goggles and a thin bright outline. */
 export function gunMaterial({ detail = false, plain = false, shade, body = false, rim, skin = detail } = {}) {
   const m = plain ? new THREE.MeshLambertMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ vertexColors: true });
@@ -45,7 +52,9 @@ export function gunMaterial({ detail = false, plain = false, shade, body = false
   m.onBeforeCompile = s => {
     const swap = (k, list) => { for (const [a, b] of list) { if (!s[k].includes(a)) throw new Error('shader part missing: ' + a); s[k] = s[k].replace(a, b); } }; if (detail) s.uniforms.grainMap = { value: grainMap() }; if (shade) s.uniforms.shade = shade; if (body) s.uniforms.rim = { value: rim }; if (skin) Object.assign(s.uniforms, m.skin, { skinTime });
     swap('vertexShader', [['#include <common>', '#include <common>\nattribute vec4 fin; varying vec4 vFin; varying vec3 vP, vO; varying float vPaint;'], ['#include <color_vertex>', 'vColor = vec4( color.rgb * color.rgb, 1.0 ); vFin = fin; vPaint = color.a;'], ['#include <begin_vertex>', '#include <begin_vertex>\nvP = position; vO = normal;']]);
-    swap('fragmentShader', [['#include <common>', `#include <common>\nvarying vec4 vFin; varying vec3 vP, vO; varying float vPaint; ${skin ? 'uniform sampler2D skinA, skinB; uniform vec4 skinBox, skinFx, skinTrim; uniform float skinTime;' : ''} ${detail ? 'uniform sampler2D grainMap;' : ''} ${detail || skin ? 'uniform mat3 normalMatrix;' : ''} ${shade ? 'uniform vec3 shade;' : ''} ${body ? 'uniform vec3 rim;' : ''}`],
+    swap('fragmentShader', [['#include <common>', `#include <common>\nvarying vec4 vFin; varying vec3 vP, vO; varying float vPaint; ${skin ? 'uniform sampler2D skinA, skinB; uniform vec4 skinBox, skinFx, skinTrim; uniform float skinTime;' : ''} ${detail ? 'uniform sampler2D grainMap;' : ''} ${detail || skin ? 'uniform mat3 normalMatrix;' : ''} ${shade ? 'uniform vec3 shade;' : ''} ${body ? 'uniform vec3 rim;' : ''}${body && !skin ? `
+        float h3( vec3 p ) { p = fract( p * .3183099 + .1 ); p *= 17.; return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) ); }
+        float n3( vec3 x ) { vec3 i = floor( x ), f = fract( x ); f = f * f * ( 3. - 2. * f ); return mix( mix( mix( h3( i ), h3( i + vec3( 1., 0., 0. ) ), f.x ), mix( h3( i + vec3( 0., 1., 0. ) ), h3( i + vec3( 1., 1., 0. ) ), f.x ), f.y ), mix( mix( h3( i + vec3( 0., 0., 1. ) ), h3( i + vec3( 1., 0., 1. ) ), f.x ), mix( h3( i + vec3( 0., 1., 1. ) ), h3( i + vec3( 1. ) ), f.x ), f.y ), f.z ); }` : ''}`],
       ['#include <color_fragment>', `#include <color_fragment>\nfloat fM = vFin.x, fR = vFin.y;${detail ? `
         vec3 on = normalize( vO ), an = abs( on ), gT, gB; vec2 gu; if( an.x > an.y && an.x > an.z ){ gu = vP.zy; gT = vec3(0.,0.,1.); gB = vec3(0.,1.,0.); } else if( an.y > an.z ){ gu = vP.zx; gT = vec3(0.,0.,1.); gB = vec3(1.,0.,0.); } else { gu = vP.xy; gT = vec3(1.,0.,0.); gB = vec3(0.,1.,0.); }
         float kind = floor( vFin.z * 8. + .5 ); vec4 g1 = texture2D( grainMap, gu * 7. ), g2 = texture2D( grainMap, gu * ( kind == 2. ? 26. : 44. ) ); vec2 bump = ( g2.ba - .5 ) * ( kind == 1. ? .5 : kind == 2. ? 2.6 : kind == 5. ? .9 : .06 );
@@ -54,9 +63,11 @@ export function gunMaterial({ detail = false, plain = false, shade, body = false
         if( kind == 3. ) { float b = texture2D( grainMap, gu * vec2( 1.2, 60. ) ).g; fR += ( b - .5 ) * .16; diffuseColor.rgb *= .92 + .16 * b; }
         if( kind == 4. ) { float b = texture2D( grainMap, vec2( gu.x * 2.2 + g1.r * .4, gu.y * 26. ) ).r; diffuseColor.rgb *= .5 + 1.05 * b; fR += .2 * ( .5 - b ); }
         if( kind == 5. ) { vec2 w = gu * 900.; diffuseColor.rgb *= .84 + .16 * sin( w.x ) * sin( w.y ); }
-        float worn = vFin.w * smoothstep( .05, .2, 1. - max( an.x, max( an.y, an.z ) ) ) * smoothstep( .4, .62, g1.r + g2.g * .25 ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( .5, .51, .52 ), worn * .75 ); fM = mix( fM, 1., worn ); fR = mix( fR, .34, worn );` : ''}${skin ? SKIN(detail) : ''}`],
+        float worn = vFin.w * smoothstep( .05, .2, 1. - max( an.x, max( an.y, an.z ) ) ) * smoothstep( .4, .62, g1.r + g2.g * .25 ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( .5, .51, .52 ), worn * .75 ); fM = mix( fM, 1., worn ); fR = mix( fR, .34, worn );` : ''}${skin ? SKIN(detail) : ''}${body && !skin ? CLOTHES : ''}`],
       ...(plain ? [] : [['#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( fR, .06, 1. );'], ['#include <metalnessmap_fragment>', 'float metalnessFactor = fM;']]),
       ...(detail ? [['#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize( normal + normalMatrix * ( gT * bump.x + gB * bump.y ) );']] : []),
+      ...(body && !skin && !plain ? [['#include <clearcoat_normal_fragment_begin>', `#include <clearcoat_normal_fragment_begin>
+        { vec3 px = dFdx( vViewPosition ), py = dFdy( vViewPosition ), r1 = cross( py, normal ), r2 = cross( normal, px ); float dt = dot( px, r1 ); vec3 gr = sign( dt ) * ( dFdx( wr ) * r1 + dFdy( wr ) * r2 ) * .0045; normal = normalize( abs( dt ) * normal + gr ); } // folds catch the light`]] : []),
       ...(skin && !plain ? [['#include <clearcoat_normal_fragment_begin>', '#include <clearcoat_normal_fragment_begin>\nif( sB.x != 0. || sB.y != 0. ) normal = normalize( normal + normalMatrix * ( vec3( 0., 0., -sB.x ) + sD * sB.y ) );']] : []),
       ...(skin ? [['#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if( sS > 0. ) { float nv = 1. - abs( dot( normal, normalize( vViewPosition ) ) ); vec3 ir = .5 + .5 * cos( 6.2832 * ( vec3( 0., .33, .67 ) + nv * 1.1 - vP.z * 1.4 + .32 ) ); float lm = dot( diffuseColor.rgb, vec3( .3, .55, .15 ) ); diffuseColor.rgb = mix( diffuseColor.rgb, ir * ( lm * 1.7 + .02 ), sS * smoothstep( .0, .7, nv + .12 ) ); }

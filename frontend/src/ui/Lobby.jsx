@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FaGun } from 'react-icons/fa6';
+import { FaGun, FaRightFromBracket } from 'react-icons/fa6';
 import { useStore, set } from '../store.js';
 import { net } from '../net.js';
 import { OPTIONS, TEAMS } from '../shared/config.js';
@@ -37,7 +37,7 @@ export default function Lobby({ game }) {
   const empty = emptySide(lobby);
   return (
     <main className="lobby">
-      <header><Invite code={lobby.code} /><div className="side-acts"><button className="btn" onClick={() => set({ guns: true })}><FaGun aria-hidden="true" /> Guns and skins</button><button className="btn quiet" onClick={() => game.leave()}>Leave room</button></div></header>
+      <header><Invite code={lobby.code} /><div className="side-acts"><button className="btn" onClick={() => set({ guns: true })}><FaGun aria-hidden="true" /> Guns and skins</button><button className="btn leave" onClick={() => game.leave()}><FaRightFromBracket aria-hidden="true" /> Leave room</button></div></header>
       <div className="teams">
         {TEAMS.map((t, i) => {
           const list = lobby.players.filter(p => p.team === i).sort((a, b) => a.bot - b.bot);
