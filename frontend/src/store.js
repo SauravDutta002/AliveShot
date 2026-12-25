@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { FIRST_SKINS, cleanSkins } from './shared/config.js';
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem('aliveshot') || '{}'); } catch { return {}; } })();
-export const DEFAULT_SETTINGS = { sens: 1, fov: 82, vol: 0.7, music: 0.5, map: 0, quality: 'auto', fps: false, touchSens: 1, autofire: false, layout: {}, btnOpacity: 0.85, cross: 'cross', crossColor: '#ffffff', crossSize: 1, crossThick: null, crossGap: 0, crossAlpha: 1, crossDot: true, crossEdge: true, skins: FIRST_SKINS, first: 4 };
+export const DEFAULT_SETTINGS = { sens: 1, fov: 82, vol: 0.7, music: 0.5, map: 0, quality: 'auto', fps: false, touchSens: 1, autofire: false, layout: {}, btnOpacity: 0.85, cross: 'cross', crossColor: '#ffffff', crossSize: 1, crossThick: null, crossGap: 0, crossAlpha: 1, crossDot: true, crossEdge: true, skins: FIRST_SKINS, first: 4, botSize: 1, botSkill: 1 };
 
 if (saved.settings?.skins) saved.settings.skins = cleanSkins(saved.settings.skins);
 let state = {

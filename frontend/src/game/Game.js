@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { MOVE, WEAPONS, RULES, F, GRENADE, TEAMS, reloadTime } from '../shared/config.js';
+import { MOVE, WEAPONS, RULES, F, GRENADE, TEAMS, RECOIL, reloadTime } from '../shared/config.js';
 import { MAPS } from '../shared/maps.js';
 import { level, setLevel, raycast } from './level.js';
 import { makeTextures } from './textures.js';
@@ -272,7 +272,7 @@ export class Game {
     const hit = raycast(o.x, o.y, o.z, d.x, d.y, d.z, 200); let dist = hit ? hit.t : 200, who = null; for (const r of this.remotes.values()) { if (!r.alive || r.team === this.team) continue; const h = rayPlayer(o.x, o.y, o.z, d.x, d.y, d.z, r, r.flags & (F.crouch | F.slide) ? MOVE.crouch : MOVE.stand, r.yaw); if (h && h.t < dist) { dist = h.t; who = [r, h.part]; } }
     const e = o.clone().addScaledVector(d, dist); if (who) { this.fx.body(e, who[0].team, who[1] === 2); who[0].c.hit(); } else if (hit) this.fx.impact(e, hit.n, hit.box);
     const m = this.vm.world('muzzle', this.cam, V()); if (this.w !== 2 || A < 0.9) this.fx.muzzle(m, this.w, true); if (dist > 6 && this.w !== 1) this.fx.tracer(m, e); this.vm.fire(this.w); if (this.w !== 2) this.ejectShell(); audio.play(W.id, { gain: 0.95 });
-    const k = (1 - A * 0.25) * (this.h < 1.7 ? 0.75 : 1), rp = W.recoil[0] * k, ry = (Math.random() - 0.5) * 2 * W.recoil[1] * k; this.pitch = clamp(this.pitch + rp * 0.38, -1.52, 1.52); this.yaw += ry * 0.4; this.rec[0] += rp * 0.62; this.rec[1] += ry * 0.6; this.bloom = Math.min(1, this.bloom + 0.22); this.fx.shake = Math.max(this.fx.shake, this.w === 2 ? 0.35 : 0.05); this.syncAmmo(); if (a.mag === 0 && this.w !== 2) setTimeout(() => this.ammo[this.w] === a && a.mag === 0 && this.reload(), 180);
+    const k = RECOIL * (1 - A * 0.25) * (this.h < 1.7 ? 0.75 : 1), rp = W.recoil[0] * k, ry = (Math.random() - 0.5) * 2 * W.recoil[1] * k; this.pitch = clamp(this.pitch + rp * 0.38, -1.52, 1.52); this.yaw += ry * 0.4; this.rec[0] += rp * 0.62; this.rec[1] += ry * 0.6; this.bloom = Math.min(1, this.bloom + 0.22); this.fx.shake = Math.max(this.fx.shake, RECOIL * (this.w === 2 ? 0.35 : 0.05)); this.syncAmmo(); if (a.mag === 0 && this.w !== 2) setTimeout(() => this.ammo[this.w] === a && a.mag === 0 && this.reload(), 180);
   }
   ejectShell() { const r = V(Math.cos(this.yaw), 0, -Math.sin(this.yaw)); this.fx.shell(this.vm.world('eject', this.cam, V()), r, V(this.me.vx, 0, this.me.vz)); }
   spread() { const W = WEAPONS[this.w], A = this.vm.ads, sp = Math.hypot(this.me.vx, this.me.vz) / 7; return (W.hip * (1 - A) + W.ads * A + W.move * sp * (1 - A * 0.8) + (this.me.grounded ? 0 : 0.035) + this.bloom * 0.011 * (1 - A * 0.75)) * (this.h < 1.7 ? 0.72 : 1); }

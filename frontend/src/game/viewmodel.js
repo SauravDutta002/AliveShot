@@ -1,7 +1,7 @@
 // First-person weapon: poses, sway, recoil springs, and keyframed reloads with both hands.
 import * as THREE from 'three';
 import { buildGun, buildNade, buildHand } from './guns.js';
-import { WEAPONS, reloadTime } from '../shared/config.js';
+import { WEAPONS, RECOIL, reloadTime } from '../shared/config.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const ease = t => t * t * (3 - 2 * t);
@@ -71,7 +71,7 @@ export class ViewModel {
   get busy() { return this.swap < 0.85 || this.throwT < 0.7; }
   startReload(w, mag) { this.reload = { t: 0, d: reloadTime(w, mag), rack: mag === 0, s: {} }; this.cycle = null; }
   fire(w) {
-    const g = [1, 0.7, 2.6, 1.5, 0.85, 0.62][w], a = 1 - this.ads * 0.55;
+    const g = [1, 0.7, 2.6, 1.5, 0.85, 0.62][w] * (0.25 + 0.75 * RECOIL), a = 1 - this.ads * 0.55; // without recoil the gun still twitches a little, so shots can be felt
     this.kv.z += 1.15 * g * a; this.kv.y += 0.1 * g * a; this.rv.x += 3.1 * g * a * (w === 0 ? 0.7 : 1); this.rv.z += (Math.random() - 0.5) * 3 * g * a; this.rv.y += (Math.random() - 0.5) * 1.6 * g * a;
     this.slide = 1; this.fl = w === 1 || w === 5 ? 0.028 : 0.045;
     const p = this.guns[w].points.muzzle, s = [0.34, 0.16, 0.55, 0.26, 0.32, 0.26][w] * (0.8 + Math.random() * 0.5) * (1 - this.ads * 0.35);

@@ -114,7 +114,7 @@ wss.on('connection', (ws, req) => {
       room = new Room(newCode(), r => rooms.delete(r.code), hooks, m.map);
       rooms.set(room.code, room);
       player = room.join(ws, m.name, m.sk);
-      if (m.quick) room.practice();
+      if (m.quick) room.practice(m.size, m.skill);
     } else if (m.t === 'join') {
       const r = rooms.get(String(m.code ?? '').toUpperCase().trim());
       if (!r && !mayGuess(from)) return fail('Too many wrong codes. Wait a minute and try again.');

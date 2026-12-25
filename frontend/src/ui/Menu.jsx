@@ -4,6 +4,7 @@ import { useStore, set, get } from '../store.js';
 import { net } from '../net.js';
 import { goFullscreen } from '../device.js';
 import { audio } from '../game/audio.js';
+import { OPTIONS } from '../shared/config.js';
 import { MapPicker } from './maps.jsx';
 import MusicButton from './MusicButton.jsx';
 import Account from './Account.jsx';
@@ -12,7 +13,8 @@ import Settings, { Controls } from './Settings.jsx';
 const invited = (new URLSearchParams(location.search).get('room') || '').toUpperCase().slice(0, 5);
 
 export default function Menu({ game, fail }) {
-  const name = useStore(s => s.name), conn = useStore(s => s.conn), error = useStore(s => s.error), user = useStore(s => s.user), map = useStore(s => s.settings.map);
+  const name = useStore(s => s.name), conn = useStore(s => s.conn), error = useStore(s => s.error), user = useStore(s => s.user), map = useStore(s => s.settings.map), size = useStore(s => s.settings.botSize), skill = useStore(s => s.settings.botSkill);
+  const put = (k, v) => set({ settings: { ...get().settings, [k]: v } });
   const pick = i => { set({ settings: { ...get().settings, map: i } }); setTimeout(() => game?.syncMap(), 30); };
   const [code, setCode] = useState(invited), [tab, setTab] = useState(null), [busy, setBusy] = useState(false);
   const waiting = (busy && !error) || !!fail;
@@ -37,7 +39,11 @@ export default function Menu({ game, fail }) {
         <p className="lead">{invited ? `You've been invited to room ${invited}.` : 'Pick a map, make a room, send the link to your friends.'}</p>
         <label className="field"><span>Your name</span><input value={name} maxLength={14} placeholder="Player" autoComplete="nickname" onChange={e => set({ name: e.target.value })} /></label>
         {invited ? <>{joinForm}{create}</> : <>{create}{joinForm}</>}
-        <button className="btn" disabled={waiting} onClick={() => go({ t: 'create', quick: true, map })}>Play now against bots</button>
+        <div className="bots" role="group" aria-label="Practice against bots">
+          <button className="btn" disabled={waiting} onClick={() => go({ t: 'create', quick: true, map, size, skill })}>Play against bots</button>
+          <select aria-label="Team size" value={size} onChange={e => put('botSize', +e.target.value)}>{OPTIONS.size.filter(Boolean).map(n => <option key={n} value={n}>{n} v {n}</option>)}</select>
+          <select aria-label="How good the bots are" value={skill} onChange={e => put('botSkill', +e.target.value)}>{['Easy', 'Normal', 'Hard'].map((n, i) => <option key={n} value={i}>{n}</option>)}</select>
+        </div>
         <p className={'status' + (fail || error ? ' bad' : '')} role="status">{status}</p>
       </section>
       {tab && <aside className="panel side"><h2>{{ keys: 'Controls', set: 'Settings', acct: 'Account' }[tab]}</h2>{tab === 'acct' ? <Account /> : tab === 'keys' ? <Controls /> : <Settings game={game} />}</aside>}

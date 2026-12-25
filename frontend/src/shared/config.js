@@ -57,6 +57,9 @@ export const FIRST_SKINS = [4, 7, 5, 3, 1, 2];
 /** A clean list of six skin ids from whatever a browser sent. */
 export const cleanSkins = l => WEAPONS.map((_, i) => (Array.isArray(l) && Number.isInteger(l[i]) && l[i] >= 0 && l[i] < SKINS.length ? l[i] : 0));
 
+/** How strongly shooting pushes the aim: 0 is off, 1 uses every gun's own recoil values above. */
+export const RECOIL = 0;
+
 // Topping up a half-full magazine skips the bolt pull, so it is quicker.
 export const reloadTime = (w, mag) => WEAPONS[w].reload * (mag > 0 ? 0.78 : 1);
 

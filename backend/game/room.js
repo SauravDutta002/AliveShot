@@ -26,7 +26,8 @@ export class Room {
     this.due = this.last;
     this.schedule();
   }
-  practice() { this.bots = true; this.opt.size = DEFAULTS.size; this.start(); }
+  /** A match against bots. size: players on each side, counting the person playing. */
+  practice(size, skill) { this.bots = true; this.opt.size = size && OPTIONS.size.includes(size) ? size : DEFAULTS.size; this.opt.skill = OPTIONS.skill.includes(skill) ? skill : DEFAULTS.skill; this.start(); }
   /** Any split works (1 v 3, 2 v 5), but someone has to be on each side. */
   get ready() { return this.bots && this.opt.size > 0 || [0, 1].every(t => [...this.players.values()].some(p => p.team === t)); }
   get level() { return MAPS[this.opt.map]; }

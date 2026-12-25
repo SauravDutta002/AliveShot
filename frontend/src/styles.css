@@ -217,3 +217,4 @@ html, body { overscroll-behavior: none; -webkit-touch-callout: none; -webkit-tap
 .editor .touch > .vitals, .editor .touch > .ammo { pointer-events: auto; } .editor .touch > .vitals *, .editor .touch > .ammo * { pointer-events: none; }
 .pause .note { padding: 0; background: none; color: var(--dim); font-size: 16px; text-align: center; margin-top: -10px; }
 @media (max-width: 760px) { .mobile .top { scale: .62; left: 53%; } }
+.bots { display: flex; gap: 8px; } .bots .btn { flex: 1; padding-inline: 10px; white-space: nowrap; } .bots select { flex: none; padding: 8px; font-weight: 600; } @media (max-height: 500px) { .bots select { padding: 5px 8px; font-size: 17px; } }

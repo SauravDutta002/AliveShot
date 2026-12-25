@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { FaCheck } from 'react-icons/fa6';
 import { useStore, set, get } from '../store.js';
-import { WEAPONS, SKINS } from '../shared/config.js';
+import { WEAPONS, SKINS, RECOIL } from '../shared/config.js';
 
 /** Small picture of a gun wearing a skin (made by tools/skin-pictures.js). */
 export const gunPicture = (w, k) => `/skins/${WEAPONS[w].id}-${SKINS[k]?.id || 'none'}.webp?v=1`;
 const steady = w => 1 - Math.min(1, w.recoil[0] / 0.06);
-const STATS = [['Damage', w => w.dmg, w => w.dmg / 40], ['Shots per minute', w => w.rpm, w => w.rpm / 1150], ['Range', w => Math.min(200, w.far) + ' m', w => w.far / 80], ['Steadiness', w => Math.round(steady(w) * 100), steady], ['Speed on foot', w => Math.round(w.speed * 100) + '%', w => (w.speed - 0.85) / 0.27], ['Magazine', w => w.mag, w => w.mag / 35]];
+const STATS = [['Damage', w => w.dmg, w => w.dmg / 40], ['Shots per minute', w => w.rpm, w => w.rpm / 1150], ['Range', w => Math.min(200, w.far) + ' m', w => w.far / 80], ...(RECOIL ? [['Steadiness', w => Math.round(steady(w) * 100), steady]] : []), ['Speed on foot', w => Math.round(w.speed * 100) + '%', w => (w.speed - 0.85) / 0.27], ['Magazine', w => w.mag, w => w.mag / 35]];
 
 /** Turn a gun around and choose its skin. Everybody in the match sees the choice. */
 export default function Guns({ game }) {

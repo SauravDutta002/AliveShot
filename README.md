@@ -28,7 +28,7 @@ Open http://localhost:5173. Friends on the same Wi-Fi can use the invite link sh
 
 Rooms hold real players only, up to 12. Teams can be any split, such as 1 v 3, as long as each side has someone.
 Players pick a side in the lobby, and can switch during a match from the pause menu or after it on the results screen.
-"Play now against bots" on the menu is separate, for practice.
+"Play against bots" on the menu is separate, for practice: choose 1 v 1 up to 6 v 6 and how good the bots are.
 
 ## Maps
 
