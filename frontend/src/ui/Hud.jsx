@@ -105,7 +105,6 @@ export default function Hud({ game }) {
       <Cross reg={reg('cross')} />
       <div className="hitmark" ref={reg('hit')}><i /><i /><i /><i /></div>
       <div className="numbers" ref={reg('numbers')} /><div className="dmg" ref={reg('dmg')} />
-      <canvas className="map" width="220" height="220" ref={reg('map')} aria-label="Minimap" />
       <Top /><Feed />{!dead && <><Vitals /><Ammo /></>}<Dead />
       {banner && !dead && <div className="banner" key={banner.key}><b>{banner.title}</b><span>{banner.sub}</span></div>}
       {toast && (locked || chatOpen) && <div className="toast" key={toast.key}>{toast.text}</div>}
