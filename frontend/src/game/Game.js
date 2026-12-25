@@ -13,6 +13,7 @@ import { moveBody, overlap, rayPlayer } from '../shared/physics.js';
 import { ViewModel } from './viewmodel.js';
 import { Character, lowGuns } from './character.js';
 import { Effects } from './fx.js';
+import { SkinShop, skinTime, wear } from './skins.js';
 import { audio } from './audio.js';
 import { net } from '../net.js';
 import { get, set } from '../store.js';
@@ -38,7 +39,7 @@ export class Game {
   constructor(canvas) {
     this.canvas = canvas; this.ui = {}; // ui: DOM nodes the HUD registers for per-frame writes
     const R = this.r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.toneMapping = THREE.CustomToneMapping; R.debug.checkShaderErrors = import.meta.env.DEV;
-    this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(70, 1, 0.06, 900); const T = this.T = makeTextures(); this.worlds = new Map(); this.world = null; this.vm = new ViewModel(null, T.flash); this.fx = new Effects(this.scene, T);
+    this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(70, 1, 0.06, 900); const T = this.T = makeTextures(); this.worlds = new Map(); this.world = null; this.shop = new SkinShop(R); this.vm = new ViewModel(null, T.flash); this.fx = new Effects(this.scene, T);
     this.remotes = new Map(); this.keys = new Set(); this.me = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grounded: true }; this.yaw = this.pitch = 0; this.rec = [0, 0]; this.w = 0; this.last = 0; this.ammo = WEAPONS.map(w => ({ mag: w.mag, res: w.reserve })); this.nades = 2; this.nextShot = 0; this.h = MOVE.stand; this.stepY = 0; this.slideT = 0; this.bloom = 0; this.hurt = 0; this.time = 0; this.sendAt = 0; this.orbit = 0.6; this.stepDist = 0; this.scale = 1; this.slow = 0; this.seen = {}; this.fov = 70; this.uid = 0; this.stick = [0, 0]; this.stickRun = false; this.target = null;
     this.zoomI = 0; this.breath = BREATH; this.steady = 1; this.aimOff = [0, 0]; this.lag = [0, 0]; this.late = 55; this.delay = 100; this.e0 = V(); this.d0 = V();
     this.applySettings(); this.events(); this.icons(); net.on = m => this.msg(m); net.early.splice(0).forEach(m => this.msg(m));
@@ -88,9 +89,9 @@ export class Game {
   async warm(w) {
     const own = this.warming = {}, stale = () => this.warming !== own || this.gone, R = this.r, vm = this.vm, extra = new THREE.Group(); this.next = w;
     for (let i = 0; i < WEAPONS.length; i++) if (!vm.guns[i]) { vm.gun(i); await pause(); if (stale()) return; }
-    await w.ready(); if (stale()) return;
+    this.dress(); await Promise.all([w.ready(), this.shop.finish()]); if (stale()) return;
     // these two are kept for good: as long as something uses a shader, it stays ready
-    const old = this.men, men = this.men = [0, 1].map(t => { const c = new Character(t, 'x', true, !this.Q.full); c.root.position.set(t * 2, 0, -4); c.update(0.02, { yaw: 0, pitch: 0, vx: 0, vz: 0, flags: 0, w: t }); extra.add(c.root); return c; }); extra.add(this.fx.nadeModel.clone());
+    const old = this.men, men = this.men = [0, 1].map(t => { const c = new Character(t, 'x', true, !this.Q.full, [2, 0, 5, 0, 1, 0], this.shop); c.root.position.set(t * 2, 0, -4); c.update(0.02, { yaw: 0, pitch: 0, vx: 0, vz: 0, flags: 0, w: t ? 2 : 4 }); extra.add(c.root); return c; }); extra.add(this.fx.nadeModel.clone());
     // the driver builds all shaders in parallel while we wait
     try { R.setRenderTarget(this.composer ? this.composer.renderTarget1 : null); const jobs = [R.compileAsync(this.scene, this.cam), R.compileAsync(extra, this.cam, this.scene), R.compileAsync(vm.scene, vm.camera)]; R.setRenderTarget(null); await Promise.race([Promise.all(jobs), pause(6000)]); } catch (e) { console.warn(e); }
     if (!stale()) { // drawing it all once uploads the rest; the next picture replaces this one before anybody sees it
@@ -99,6 +100,31 @@ export class Game {
     }
     old?.forEach(c => c.dispose());
   }
+  /** Puts the player's own skins on the guns in hand. */
+  dress() {
+    const S = get(), own = S.settings.skins, W = S.touch ? 1024 : 2048; lowGuns().forEach((g, i) => { const gun = this.vm.guns[i]; if (!gun) return; const t = this.shop.get(i, own[i], g.box, W), put = () => { if (get().settings.skins[i] === own[i]) { gun.worn = t; wear(gun.mat.skin, t); } }; if (!t || t.painted) put(); else (t.then ??= []).push(put); });
+    this.shop.finish().then(() => this.shop.tidy(44, t => this.vm.guns.some(g => g?.worn === t) || [...this.remotes.values()].some(r => r.c.worn === t) || this.men?.some(c => c.worn === t)));
+  }
+  /** The Guns screen: one gun on its own that can be turned around. Nothing puts it back in the hands. */
+  showGun(i = null) {
+    const vm = this.vm, st = this.stand ??= this.makeStand(); if (st.gun) { vm.root.add(st.gun); st.gun = null; } st.on = i !== null; vm.guns.forEach((g, k) => { if (g) g.visible = k === vm.w; }); if (!st.on) return;
+    const g = st.gun = vm.gun(i), shape = lowGuns()[i].geometry; if (!shape.boundingBox) shape.computeBoundingBox(); const mid = shape.boundingBox.getCenter(V()), size = shape.boundingBox.getSize(V()); for (const p of ['mag', 'bolt']) g.parts[p].position.set(0, 0, 0); if (g.boltHome) g.parts.bolt.position.copy(g.boltHome); g.parts.bolt.rotation.z = 0; st.hold.add(g); g.visible = true; g.position.set(0, -mid.y, -mid.z); st.size = [size.z, size.y]; st.idle = 9; if (!this.vm.guns[i].worn && get().settings.skins[i]) this.dress(); this.shop.prepare();
+  }
+  makeStand() {
+    const scene = new THREE.Scene(), hold = new THREE.Group(), key = new THREE.DirectionalLight(0xfff1de, 3.2), rim = new THREE.PointLight(0x9fc4ff, 5, 6, 1.4), cam = new THREE.PerspectiveCamera(26, 1, 0.05, 20); key.position.set(-1.6, 2.4, 0.6); rim.position.set(0.9, 0.5, -0.9); scene.add(hold, key, key.target, rim);
+    const c = document.createElement('canvas'); c.width = 512; c.height = 288; const g = c.getContext('2d'), q = g.createRadialGradient(290, 118, 10, 290, 130, 330); q.addColorStop(0, '#5b6670'); q.addColorStop(0.45, '#2c333b'); q.addColorStop(1, '#101317'); g.fillStyle = q; g.fillRect(0, 0, 512, 288); scene.background = new THREE.CanvasTexture(c); scene.background.colorSpace = THREE.SRGBColorSpace;
+    return { scene, hold, cam, yaw: 0, pitch: 0.12, vy: 0, zoom: 1, idle: 9, shift: [0, 0], room: null };
+  }
+  /** Drag on the Guns screen. */
+  turnGun(dx, dy) { const s = this.stand; if (!s) return; s.yaw += dx * 0.009; s.vy = dx * 0.009; s.pitch = clamp(s.pitch + dy * 0.006, -0.9, 1.2); s.idle = 0; }
+  drawStand(dt) {
+    const s = this.stand, R = this.r, w = innerWidth, h = innerHeight, look = this.world.look; s.idle += dt; if (s.idle > 0.05) { s.yaw += s.vy; s.vy *= Math.exp(-dt * 5); }
+    if (s.idle > 4) { const home = Math.round(s.yaw / (Math.PI * 2)) * Math.PI * 2 + Math.sin(this.time * 0.5) * 0.42, k = Math.min(1, dt * 1.6); s.yaw += (home - s.yaw) * k; s.pitch += (0.13 - s.pitch) * k; }
+    s.scene.environment = look.env; s.scene.environmentIntensity = look.envIntensity * 0.85; s.hold.rotation.set(0, s.yaw, 0); const c = s.cam, room = s.room || [w, h], half = Math.tan(c.fov * Math.PI / 360), d = Math.max(s.size[0] * 0.58 / (half * room[0] / h), s.size[1] * 0.62 / (half * room[1] / h), 0.5) * s.zoom;
+    c.aspect = w / h; c.position.set(-Math.cos(s.pitch) * d, Math.sin(s.pitch) * d, 0); c.lookAt(0, 0, 0); c.setViewOffset(w, h, -s.shift[0], s.shift[1], w, h); c.updateProjectionMatrix(); R.setScissorTest(false); this.cut = false; R.autoClear = true; R.render(s.scene, c);
+  }
+  /** After choosing another skin: wear it and tell the room. */
+  newSkins() { this.dress(); if (get().phase !== 'menu') net.send({ t: 'skin', v: get().settings.skins }); }
   /** Puts the two soldiers in place behind the menu. */
   stage(i) {
     const [x, , z, yaw] = HERO[i], fx = -Math.sin(yaw), fz = -Math.cos(yaw); this.men.forEach((c, t) => { const d = t ? 5.1 : 3.7, s = t ? 2.75 : 0.95; c.root.position.set(x + fx * d - fz * s, 0, z + fz * d + fx * s); c.pose = { yaw: yaw + Math.PI + (t ? -0.3 : 0.32), pitch: 0, vx: 0, vz: 0, flags: t ? 0 : F.ads, w: t ? 2 : 4 }; if (c.tag) c.tag.visible = false; this.scene.add(c.root); this.showMen = null; for (let k = 0; k < 30; k++) c.update(0.03, c.pose); });
@@ -170,11 +196,11 @@ export class Game {
     const S = get();
     switch (m.t) {
       case 'joined': history.replaceState(null, '', '?room=' + m.code); set({ me: m.id, phase: 'lobby', error: '', chat: [], end: null, lobby: null }); break;
-      case 'lobby': { const was = this.info(S.me)?.team; set({ lobby: m }); if (S.phase !== 'menu') this.syncMap(); const side = this.info(S.me)?.team; if (m.state === 'lobby' && S.phase !== 'menu') { this.clear(); set({ phase: 'lobby', end: null }); } const ids = new Set(m.players.map(p => p.id)); for (const [id, r] of this.remotes) if (!ids.has(id) || r.team !== m.players.find(p => p.id === id).team) { r.c.dispose(); this.remotes.delete(id); }
+      case 'lobby': { const was = this.info(S.me)?.team; set({ lobby: m }); if (S.phase !== 'menu') this.syncMap(); const side = this.info(S.me)?.team; if (m.state === 'lobby' && S.phase !== 'menu') { this.clear(); set({ phase: 'lobby', end: null }); } const ids = new Set(m.players.map(p => p.id)); for (const [id, r] of this.remotes) if (!ids.has(id) || r.team !== m.players.find(p => p.id === id).team) { r.c.dispose(); this.remotes.delete(id); } for (const p of m.players) this.remotes.get(p.id)?.c.setSkins(p.sk);
         // friend and enemy looks depend on our own side, so rebuild everyone after a switch
         if (S.phase === 'play' && was !== undefined && side !== was) { for (const r of this.remotes.values()) r.c.dispose(); this.remotes.clear(); this.seen = {}; this.toast(`You are now on ${TEAMS[side].name}`); } break; }
       case 'note': this.toast(m.m); break;
-      case 'start': this.clear(); this.fx.clearHoles(); this.goAt = m.goAt; this.endAt = m.endAt; this.countN = 99; this.setPicks(m.picks); set({ phase: 'play', end: null, score: m.score, limit: m.limit, over: m.over, feed: [], banner: null, dead: null, stats: toStats(m.stats), showSettings: false }); this.vm.setTeam(this.info(S.me)?.team ?? 0); if (S.touch) set({ locked: true }); else if (!S.locked && navigator.userActivation?.isActive) this.lock(); keepAwake(true); break;
+      case 'start': this.clear(); this.fx.clearHoles(); this.goAt = m.goAt; this.endAt = m.endAt; this.countN = 99; this.setPicks(m.picks); set({ phase: 'play', end: null, score: m.score, limit: m.limit, over: m.over, feed: [], banner: null, dead: null, stats: toStats(m.stats), showSettings: false }); this.vm.setTeam(this.info(S.me)?.team ?? 0); this.w = WEAPONS[S.settings.first] ? S.settings.first : 0; this.last = this.w ? 0 : 1; if (S.touch) set({ locked: true }); else if (!S.locked && navigator.userActivation?.isActive) this.lock(); keepAwake(true); break;
       case 'st': this.endAt = m.endAt; set({ stats: toStats(m.stats) }); break;
       case 'over': this.endAt = m.endAt; set({ over: true }); this.banner('OVERTIME', 'Next kill wins'); audio.play('go'); break;
       case 'spawn': this.onSpawn(m); break;
@@ -206,7 +232,7 @@ export class Game {
     }
     const r = this.remote(m.id); if (!r) return; r.buf = []; r.x = m.p[0]; r.y = m.p[1]; r.z = m.p[2]; r.yaw = m.yaw; r.alive = true; r.c.revive(); r.c.root.position.set(r.x, r.y, r.z);
   }
-  remote(id) { let r = this.remotes.get(id); if (r) return r; const i = this.info(id); if (!i || id === get().me) return null; r = { team: i.team, c: new Character(i.team, i.name, i.team === this.team, !this.Q.full), buf: [], shade: 1, shadeAt: 0, x: 0, y: -50, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, flags: 0, w: 0, alive: false, step: 0 }; this.scene.add(r.c.root); this.remotes.set(id, r); return r; }
+  remote(id) { let r = this.remotes.get(id); if (r) return r; const i = this.info(id); if (!i || id === get().me) return null; r = { team: i.team, c: new Character(i.team, i.name, i.team === this.team, !this.Q.full, i.sk, this.shop), buf: [], shade: 1, shadeAt: 0, x: 0, y: -50, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, flags: 0, w: 0, alive: false, step: 0 }; this.scene.add(r.c.root); this.remotes.set(id, r); return r; }
   snapshot(m) {
     // how late updates arrive decides how far behind we draw the others: as little as the connection allows
     const late = net.now() - m.s; this.late += (clamp(late, 0, 360) - this.late) * (late > this.late ? 0.5 : 0.01);
@@ -219,7 +245,7 @@ export class Game {
     const S = get(), k = this.info(m.k), v = this.info(m.v), mine = m.k === S.me, key = ++this.uid;
     const stats = { ...S.stats }, bump = (id, i) => { const s = [...(stats[id] || [0, 0, 0, 0])]; s[i]++; stats[id] = s; }; if (m.k !== m.v) bump(m.k, 0); bump(m.v, 1); m.a.forEach(id => bump(id, 2));
     set({ score: m.sc, stats, feed: [...S.feed.slice(-4), { key, k: k?.name, kt: k?.team, v: v?.name, vt: v?.team, w: m.w, head: m.head, self: m.k === m.v, mine: mine || m.v === S.me }] }); setTimeout(() => set({ feed: get().feed.filter(f => f.key !== key) }), 5200);
-    if (m.v === S.me) { this.alive = false; this.deadAt = this.time; this.killer = m.k; this.deathPos = V(this.me.x, this.me.y + 1.5, this.me.z); this.reloading = null; set({ dead: { by: m.k === m.v ? null : k?.name, team: k?.team, w: m.w, head: m.head, hp: m.hp, at: performance.now() }, scoped: false }); }
+    if (m.v === S.me) { this.alive = false; this.deadAt = this.time; this.killer = m.k; this.deathPos = V(this.me.x, this.me.y + 1.5, this.me.z); this.reloading = null; set({ dead: { by: m.k === m.v ? null : k?.name, team: k?.team, w: m.w, head: m.head, hp: m.hp, sk: k?.sk?.[m.w] || 0, at: performance.now() }, scoped: false }); }
     else { const r = this.remotes.get(m.v); if (r) { r.alive = false; r.c.die(m.dir); this.fx.body(V(r.x, r.y + 1.2, r.z), r.team, true); } }
     if (mine && m.k !== m.v) { buzz([25, 40, 25]); audio.play('kill', { vary: 0, gain: 0.9, rate: 1 + Math.min(4, m.multi - 1) * 0.12 }); const multi = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL'][m.multi] ?? 'RAMPAGE', streak = { 5: 'KILLING SPREE', 8: 'DOMINATING', 12: 'UNSTOPPABLE' }[m.streak]; this.banner(streak || multi || (m.head ? 'HEADSHOT' : 'ELIMINATED'), v?.name); }
   }
@@ -289,7 +315,7 @@ export class Game {
     }
   }
   frame(now) {
-    this.raf = requestAnimationFrame(this.frame); const raw = (now - this.prev) / 1000; this.prev = now; const dt = clamp(raw, 0.0005, 0.05); this.time += dt; const S = get(), P = S.phase === 'play', cam = this.cam; this.adapt(raw); let vm = false; const menu = !P && S.phase !== 'end'; if (this.men && this.showMen !== menu) { this.showMen = menu; for (const c of this.men) c.root.visible = menu; } audio.ambience(P ? MAPS[this.mapId].id : null); if (!this.world || this.hold) { if (P || S.phase === 'end') this.updateRemotes(dt); if (P) this.hud(S); return; } this.world.update(this.time);
+    this.raf = requestAnimationFrame(this.frame); const raw = (now - this.prev) / 1000; this.prev = now; const dt = clamp(raw, 0.0005, 0.05); this.time += dt; skinTime.value = this.time; const S = get(), P = S.phase === 'play', cam = this.cam; this.adapt(raw); let vm = false; const menu = !P && S.phase !== 'end'; if (this.men && this.showMen !== menu) { this.showMen = menu; for (const c of this.men) c.root.visible = menu; } audio.ambience(P ? MAPS[this.mapId].id : null); if (!this.world || this.hold) { if (P || S.phase === 'end') this.updateRemotes(dt); if (P) this.hud(S); return; } this.world.update(this.time);
     if (P || S.phase === 'end') this.updateRemotes(dt);
     let fov = S.settings.fov;
     if (P && this.alive) {
@@ -309,7 +335,7 @@ export class Game {
     }
     if (Math.abs(cam.fov - fov) > 0.01) { const k = this.vm.ads > 0.02 && P && this.alive ? 1 : Math.min(1, dt * 9); cam.fov += (fov - cam.fov) * (P ? k : 1); cam.updateProjectionMatrix(); }
     if (P && this.alive && S.hp < 30 && this.time > (this.beatAt || 0)) { this.beatAt = this.time + 0.85; audio.play('beat', { gain: 0.8, vary: 0 }); }
-    this.hurt = Math.max(P && this.alive && S.hp < 35 ? 0.32 + Math.sin(this.time * 6) * 0.07 : 0, this.hurt - dt * 1.4); { const el = this.ui.hurt, v = P ? Math.round(this.hurt * 40) / 40 : 0; if (el && el.v !== v) { el.v = v; el.style.opacity = v; el.style.visibility = v ? 'visible' : 'hidden'; } } this.fx.update(dt, cam, this.pxH); cam.updateMatrixWorld(); audio.listen(cam.position, cam.getWorldDirection(this.fwd ??= V())); this.draw(vm); if (P) this.hud(S);
+    this.hurt = Math.max(P && this.alive && S.hp < 35 ? 0.32 + Math.sin(this.time * 6) * 0.07 : 0, this.hurt - dt * 1.4); { const el = this.ui.hurt, v = P ? Math.round(this.hurt * 40) / 40 : 0; if (el && el.v !== v) { el.v = v; el.style.opacity = v; el.style.visibility = v ? 'visible' : 'hidden'; } } this.fx.update(dt, cam, this.pxH); cam.updateMatrixWorld(); audio.listen(cam.position, cam.getWorldDirection(this.fwd ??= V())); if (this.stand?.on) this.drawStand(dt); else this.draw(vm); if (P) this.hud(S);
   }
   /**
    * Trades a little resolution (then quality, on Auto) for a steady frame rate, and takes it back once there is room.

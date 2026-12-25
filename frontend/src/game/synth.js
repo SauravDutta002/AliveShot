@@ -1,4 +1,4 @@
-// Calculates every sound effect in a background thread, so making them never holds up the picture. No recordings are used.
+// Calculates sound effects in a background thread, so making them never holds up the picture. Gunshots are recordings (see gunsounds.js).
 const SR = 44100, TAU = Math.PI * 2, { sin, exp, tanh, min, max, floor, random } = Math;
 let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, N = () => rnd() * 2 - 1;
 const lp = f => { let y = 0; const a = 1 - exp(-TAU * f / SR); return x => (y += a * (x - y)); };
@@ -48,14 +48,15 @@ const half = ([d]) => { const o = new Float32Array(d.length >> 1); for (let i = 
 const loop = (len, fade, fn, peak) => { const n = Math.round(len * SR), f = Math.round(fade * SR), src = mono(len + fade, fn)[0], d = new Float32Array(n); for (let i = 0; i < n; i++) d[i] = i < f ? src[i] * (i / f) ** 0.5 + src[n + i] * (1 - i / f) ** 0.5 : src[i]; return half(level([d], peak)); };
 
 const STEEL = [1650, 2780, 4120], HEAVY = [980, 1730, 2890, 4300], step = s => { seed = s; const a = lp(480 + rnd() * 160), b = hp(60), c = band(1500 + rnd() * 900, 0.8), d = 32 + rnd() * 10, at = 0.03 + rnd() * 0.014; return level(mono(0.19, t => b(a(N())) * 2 * exp(-t * d) + (t > at ? c(N()) * 0.42 * exp(-(t - at) * 48) : 0) + sin(t * 74 * TAU) * exp(-t * 46) * 0.35), 0.62); };
-/** name: list of ways to make it (one is picked each time it plays). The most needed come first. */
+/** Shots, only calculated if the recordings in assets/guns.mp3 cannot be loaded. */
+const SHOTS = [...Object.entries(GUN).map(([k, g]) => [k, [11, 23, 37].slice(0, k === 'sniper' ? 2 : 3).map(s => () => shot(g, s))]), ['boom', [() => shot({ len: 3.4, crack: 1.4, bark: [[120, 0.8, 1.6], [380, 0.8, 1.2], [1100, 0.9, 0.6]], barkD: 7, thump: 2, f0: 95, f1: 24, thumpD: 4.5, drive: 2.2, tail: 0.9, dark: 1500, tailD: 1.5, taps: FAR, peak: 0.98 }, 91)]]];
+/** name: list of ways to make it (one is picked each time it plays). */
 const LIST = [
-  ...Object.entries(GUN).map(([k, g]) => [k, [11, 23, 37].slice(0, k === 'sniper' ? 2 : 3).map(s => () => shot(g, s))]),
   ['step', [5, 6, 7, 8].map(s => () => step(s))],
   ['out', [() => handle(0.3, [[0, 0.7, STEEL, 85, 5200], [0.06, 0.4, [700, 1240], 60, 2600]], 0.6)]], ['in', [() => handle(0.34, [[0, 0.35, [820, 1510], 55, 3000], [0.075, 1.2, HEAVY, 62, 6500]], 0.8)]], ['rack', [() => handle(0.44, [[0, 0.8, STEEL, 58, 6500], [0.06, 0.25, [900, 1600], 40, 3000], [0.16, 1.25, HEAVY, 56, 7500]], 0.8)]], ['dry', [() => handle(0.12, [[0, 0.7, [3100, 4650], 120, 9000]], 0.4)]], ['swap', [() => handle(0.28, [[0, 0.35, [310, 530], 65, 1700], [0.1, 0.55, STEEL, 70, 4200]], 0.45)]],
   ['hit', [() => clicks(0.08, [[0, 0.75, 1500, 7800, 75, 1900]], 0.6)]], ['head', [() => { const a = note(0.34, 2350, 13, 0.42, 1), c = clicks(0.34, [[0, 0.8, 1500, 9000, 60]], 0.45); a[0].forEach((v, i) => { a[0][i] = v + c[0][i]; }); return a; }]], ['kill', [() => { let p = 0; return level(mono(0.5, t => { p += (t < 0.075 ? 620 : 930) * TAU / SR; return (sin(p) + sin(p * 2) * 0.35) * exp(-(t < 0.075 ? t : t - 0.075) * 11) * min(1, t * 300); }), 0.5); }]],
   ['hurt', [() => clicks(0.22, [[0, 1.6, 70, 700, 26], [0, 0.4, 600, 3000, 60]], 0.8)]], ['whiz', [1, 2].map(s => () => { seed = s; const b = band(3400, 1.4), c = band(1900, 1.2); return level(mono(0.2, t => (b(N()) + c(N()) * 0.6) * exp(-(((t - 0.05) * 32) ** 2))), 0.6); })],
-  ['boom', [() => shot({ len: 3.4, crack: 1.4, bark: [[120, 0.8, 1.6], [380, 0.8, 1.2], [1100, 0.9, 0.6]], barkD: 7, thump: 2, f0: 95, f1: 24, thumpD: 4.5, drive: 2.2, tail: 0.9, dark: 1500, tailD: 1.5, taps: FAR, peak: 0.98 }, 91)]], ['bounce', [() => handle(0.16, [[0, 0.8, [2350, 3900], 60, 6000]], 0.5)]], ['ping', [() => note(0.4, 1500, 12, 0.3, 1)]],
+  ['bounce', [() => handle(0.16, [[0, 0.8, [2350, 3900], 60, 6000]], 0.5)]], ['ping', [() => note(0.4, 1500, 12, 0.3, 1)]],
   ['land', [() => clicks(0.3, [[0, 1.8, 40, 380, 22], [0.03, 0.5, 300, 1500, 40]], 0.8)]], ['slide', [() => { const l = lp(1500), h = hp(260); return level(mono(0.75, t => h(l(N())) * exp(-t * 3.4) * min(1, t * 40)), 0.5); }]], ['pad', [() => { const l = lp(1400), h = hp(180); let p = 0; return level(mono(0.7, t => { p += (150 + 620 * min(1, t * 2.4)) * TAU / SR; return (h(l(N())) * 1.3 + sin(p) * 0.3) * exp(-t * 4.5) * min(1, t * 60); }), 0.6); }]],
   ['pick', [() => { let p = 0; return level(mono(0.4, t => { p += (520 + floor(t / 0.07) * 180) * TAU / SR; return sin(p) * exp(-t * 7); }), 0.32); }]], ['beep', [() => note(0.16, 760, 15, 0.4)]], ['go', [() => note(0.6, 1140, 6, 0.45, 1)]], ['inhale', [() => breath(0.7, 700, 2600, 4)]], ['exhale', [() => breath(0.8, 2000, 500, 9)]], ['beat', [() => level(mono(0.5, t => sin(t * 52 * TAU) * (exp(-t * 26) + (t > 0.19 ? 0.7 * exp(-(t - 0.19) * 28) : 0)) * min(1, t * 200)), 0.7)]],
   ['win', [() => chord([392, 494, 587, 784], 0.14, 1.7, 0.5)]], ['lose', [() => chord([392, 349, 311, 233], 0.24, 1.8, 0.5)]],
@@ -65,5 +66,5 @@ const LIST = [
   ['birds', [() => { seed = 79; const d = new Float32Array(SR * 14); for (let i = 0; i < 15; i++) { const at = rnd() * 12.6, base = 2600 + rnd() * 2400, n = 2 + floor(rnd() * 4), g = 0.25 + rnd() * 0.75, gap = 0.09 + rnd() * 0.07, bend = (rnd() - 0.35) * 1500; for (let k = 0; k < n; k++) { let p = 0; const o = floor((at + k * gap) * SR), m = floor(SR * (0.045 + rnd() * 0.04)); for (let j = 0; j < m && o + j < d.length; j++) { const q = j / m; p += (base + bend * q + sin(q * 40) * 90) * TAU / SR; d[o + j] += sin(p) * sin(q * Math.PI) ** 2 * g; } } } return half(level([d], 0.4)); }]],
   ['city', [() => { seed = 80; const a = lp(190), b = lp(700); return loop(9, 1, t => a(N()) * 1.6 + b(N()) * 0.12 + sin(t * 55 * TAU) * 0.012 + sin(t * 110.2 * TAU) * 0.006, 0.45); }]],
 ];
-export function* sounds() { for (const [name, makers] of LIST) for (const make of makers) { const c = make(); yield [name, c[0].rate || SR, c]; } }
-if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) { for (const s of sounds()) postMessage(s, s[2].map(c => c.buffer)); postMessage(null); }
+export function* sounds(shots) { for (const [name, makers] of shots ? SHOTS : LIST) for (const make of makers) { const c = make(); yield [name, c[0].rate || SR, c]; } }
+if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) onmessage = e => { for (const s of sounds(e.data === 'shots')) postMessage(s, s[2].map(c => c.buffer)); postMessage(null); };

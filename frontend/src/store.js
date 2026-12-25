@@ -1,12 +1,14 @@
 import { useSyncExternalStore } from 'react';
+import { FIRST_SKINS, cleanSkins } from './shared/config.js';
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem('aliveshot') || '{}'); } catch { return {}; } })();
-export const DEFAULT_SETTINGS = { sens: 1, fov: 82, vol: 0.7, music: 0.5, map: 0, quality: 'auto', fps: false, touchSens: 1, autofire: false, layout: {}, btnOpacity: 0.85, cross: 'cross', crossColor: '#ffffff', crossSize: 1 };
+export const DEFAULT_SETTINGS = { sens: 1, fov: 82, vol: 0.7, music: 0.5, map: 0, quality: 'auto', fps: false, touchSens: 1, autofire: false, layout: {}, btnOpacity: 0.85, cross: 'cross', crossColor: '#ffffff', crossSize: 1, crossThick: null, crossGap: 0, crossAlpha: 1, crossDot: true, crossEdge: true, skins: FIRST_SKINS, first: 4 };
 
+if (saved.settings?.skins) saved.settings.skins = cleanSkins(saved.settings.skins);
 let state = {
   conn: 'connecting', lan: null, ready: false, loading: null, load: 0, error: '', name: saved.name || '', settings: { ...DEFAULT_SETTINGS, ...saved.settings },
   touch: matchMedia('(pointer: coarse)').matches, aiming: false, low: false,
-  user: null, config: null, admin: false, editing: false,
+  user: null, config: null, admin: false, editing: false, guns: false,
   me: 0, lobby: null, phase: 'menu', // menu | lobby | play | end
   locked: false, chatOpen: false, showScores: false, showSettings: false,
   hp: 100, mag: 30, res: 120, w: 0, nades: 2, reloading: 0, scoped: false, zoom: 4, dead: null, protect: false,

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FaGamepad, FaGear, FaUser } from 'react-icons/fa6';
+import { FaGamepad, FaGear, FaGun, FaUser } from 'react-icons/fa6';
 import { useStore, set, get } from '../store.js';
 import { net } from '../net.js';
 import { goFullscreen } from '../device.js';
@@ -16,7 +16,7 @@ export default function Menu({ game, fail }) {
   const pick = i => { set({ settings: { ...get().settings, map: i } }); setTimeout(() => game?.syncMap(), 30); };
   const [code, setCode] = useState(invited), [tab, setTab] = useState(null), [busy, setBusy] = useState(false);
   const waiting = (busy && !error) || !!fail;
-  const go = m => { audio.init(); goFullscreen(); setBusy(true); net.request({ ...m, name: name || 'Player' }); };
+  const go = m => { audio.init(); goFullscreen(); setBusy(true); net.request({ ...m, name: name || 'Player', sk: get().settings.skins }); };
   const join = e => { e.preventDefault(); if (code.length === 5) go({ t: 'join', code }); else set({ error: 'Room codes are 5 characters long.' }); };
   const create = <button className={invited ? 'btn' : 'btn main big'} disabled={waiting} onClick={() => go({ t: 'create', map })}>Create a room</button>;
   const joinForm = (
@@ -29,7 +29,7 @@ export default function Menu({ game, fail }) {
   return (
     <main className="menu">
       <header>
-        <nav>{[['acct', user ? user.name : 'Log in', FaUser], ['keys', 'Controls', FaGamepad], ['set', 'Settings', FaGear]].map(([k, l, I]) => <button key={k} aria-expanded={tab === k} onClick={() => setTab(tab === k ? null : k)}><I aria-hidden="true" />{l}</button>)}</nav>
+        <nav><button className="guns-link" disabled={!game} onClick={() => { audio.init(); set({ guns: true }); }}><FaGun aria-hidden="true" />Guns and skins</button>{[['acct', user ? user.name : 'Log in', FaUser], ['keys', 'Controls', FaGamepad], ['set', 'Settings', FaGear]].map(([k, l, I]) => <button key={k} aria-expanded={tab === k} onClick={() => setTab(tab === k ? null : k)}><I aria-hidden="true" />{l}</button>)}</nav>
         <MusicButton />
       </header>
       <section className="start">

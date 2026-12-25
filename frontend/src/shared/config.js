@@ -47,6 +47,16 @@ export const WEAPONS = [
 ];
 export const GRENADE = WEAPONS.length; // kill-feed id for grenades
 
+// Looks for guns. The position in this list is the skin's id on the wire; 0 is the plain gun.
+export const SKINS = [
+  { id: 'none', name: 'Standard' }, { id: 'frost', name: 'Frostbite' }, { id: 'magma', name: 'Magma' }, { id: 'gold', name: 'Royal Gold' }, { id: 'bengal', name: 'Bengal Tiger' }, { id: 'scale', name: 'Dragon Scale' },
+  { id: 'koi', name: 'Golden Koi' }, { id: 'hex', name: 'Neon Hex' }, { id: 'galaxy', name: 'Galaxy' }, { id: 'sunset', name: 'Sunset' }, { id: 'damascus', name: 'Damascus' }, { id: 'racer', name: 'Racer' },
+];
+/** What each gun wears until the player changes it, in the order of WEAPONS. */
+export const FIRST_SKINS = [4, 7, 5, 3, 1, 2];
+/** A clean list of six skin ids from whatever a browser sent. */
+export const cleanSkins = l => WEAPONS.map((_, i) => (Array.isArray(l) && Number.isInteger(l[i]) && l[i] >= 0 && l[i] < SKINS.length ? l[i] : 0));
+
 // Topping up a half-full magazine skips the bolt pull, so it is quicker.
 export const reloadTime = (w, mag) => WEAPONS[w].reload * (mag > 0 ? 0.78 : 1);
 

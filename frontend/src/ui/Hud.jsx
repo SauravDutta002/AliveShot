@@ -3,7 +3,8 @@ import { useStore, set, get } from '../store.js';
 import { net } from '../net.js';
 import { TEAMS, WEAPONS, RULES, GRENADE } from '../shared/config.js';
 import Settings, { Controls } from './Settings.jsx';
-import { FaHeart, FaShieldHalved } from 'react-icons/fa6';
+import { FaGun, FaHeart, FaShieldHalved } from 'react-icons/fa6';
+import { gunPicture } from './Guns.jsx';
 import { Cross } from './Cross.jsx';
 import Scope from './Scope.jsx';
 import Touch from './Touch.jsx';
@@ -76,14 +77,14 @@ function Dead() {
   const d = useStore(s => s.dead), [left, setLeft] = useState(RULES.respawn);
   useEffect(() => { if (!d) return; const f = () => setLeft(Math.max(0, RULES.respawn - (performance.now() - d.at) / 1000)); f(); const t = setInterval(f, 100); return () => clearInterval(t); }, [d]);
   if (!d) return null;
-  return <div className="dead"><p>{d.by ? <>Taken out by <b className={'c' + d.team}>{d.by}</b></> : 'You blew yourself up'}</p>{d.by && <small>{WEAPONS[d.w]?.name || 'Grenade'}{d.head ? ', headshot' : ''}. They have {d.hp} health left.</small>}<div className="respawn"><i style={{ width: (1 - left / RULES.respawn) * 100 + '%' }} /></div><small>Back in {Math.ceil(left)}</small></div>;
+  return <div className="dead"><p>{d.by ? <>Taken out by <b className={'c' + d.team}>{d.by}</b></> : 'You blew yourself up'}</p>{d.by && WEAPONS[d.w] && <img src={gunPicture(d.w, d.sk)} alt="" />}{d.by && <small>{WEAPONS[d.w]?.name || 'Grenade'}{d.head ? ', headshot' : ''}. They have {d.hp} health left.</small>}<div className="respawn"><i style={{ width: (1 - left / RULES.respawn) * 100 + '%' }} /></div><small>Back in {Math.ceil(left)}</small></div>;
 }
 function Pause({ game }) {
   const [tab, setTab] = useState('set'), code = useStore(s => s.lobby?.code), hostMe = useStore(s => s.lobby?.host === s.me), touch = useStore(s => s.touch), toast = useStore(s => s.toast);
   return (
     <div className="pause"><div className="panel">
       <button className="btn main" autoFocus onClick={() => game.lock()}>{touch ? 'Resume' : 'Click to play'}</button>
-      <SwitchTeam />{toast && <p className="wait" role="status">{toast.text}</p>}
+      <button className="btn" onClick={() => set({ guns: true })}><FaGun aria-hidden="true" /> Guns and skins</button><SwitchTeam />{toast && <p className="wait" role="status">{toast.text}</p>}
       <Invite code={code || ''} />
       <nav>{[['set', 'Settings'], ['keys', 'Controls']].map(([k, l]) => <button key={k} aria-expanded={tab === k} onClick={() => setTab(k)}>{l}</button>)}</nav>
       {tab === 'set' ? <Settings game={game} /> : <Controls />}
@@ -92,23 +93,23 @@ function Pause({ game }) {
   );
 }
 export default function Hud({ game }) {
-  const banner = useStore(s => s.banner), toast = useStore(s => s.toast), count = useStore(s => s.count), scoped = useStore(s => s.scoped), scores = useStore(s => s.showScores), locked = useStore(s => s.locked), chatOpen = useStore(s => s.chatOpen), dead = useStore(s => s.dead), show = useStore(s => s.settings.fps), fps = useStore(s => s.fps), ping = useStore(s => s.ping), touch = useStore(s => s.touch), team = useTeam();
+  const banner = useStore(s => s.banner), toast = useStore(s => s.toast), count = useStore(s => s.count), scoped = useStore(s => s.scoped), scores = useStore(s => s.showScores), locked = useStore(s => s.locked), chatOpen = useStore(s => s.chatOpen), dead = useStore(s => s.dead), show = useStore(s => s.settings.fps), fps = useStore(s => s.fps), ping = useStore(s => s.ping), touch = useStore(s => s.touch), guns = useStore(s => s.guns), team = useTeam();
   const reg = k => el => { game.ui[k] = el; };
   return (
-    <div className={'hud' + (touch ? ' mobile' : '')}>
+    <div className={'hud' + (touch ? ' mobile' : '') + (guns ? ' hushed' : '')}>
       <div className="hurt" ref={reg('hurt')} />{scoped && <Scope reg={reg} />}
       <Cross reg={reg('cross')} />
       <div className="hitmark" ref={reg('hit')}><i /><i /><i /><i /></div>
       <div className="numbers" ref={reg('numbers')} /><div className="dmg" ref={reg('dmg')} />
       <canvas className="map" width="220" height="220" ref={reg('map')} aria-label="Minimap" />
       <Top /><Feed />{!dead && <><Vitals /><Ammo /></>}<Dead />
-      {banner && <div className="banner" key={banner.key}><b>{banner.title}</b><span>{banner.sub}</span></div>}
+      {banner && !dead && <div className="banner" key={banner.key}><b>{banner.title}</b><span>{banner.sub}</span></div>}
       {toast && (locked || chatOpen) && <div className="toast" key={toast.key}>{toast.text}</div>}
       {count > 0 && <div className="countdown"><p>You are <b className={'c' + team}>{TEAMS[team].name}</b></p><strong key={count}>{count}</strong></div>}
       {scores && <div className="board"><Scores /></div>}
       {show && <div className="perf">{fps} FPS&ensp;{ping} ms</div>}
       {touch && locked && <Touch game={game} />}
-      <Chat />{!locked && !chatOpen && <Pause game={game} />}
+      <Chat />{!locked && !chatOpen && !guns && <Pause game={game} />}
       {touch && <div className="rotate"><b>Turn your phone sideways</b><p>If the screen does not turn, switch off rotation lock.</p></div>}
     </div>
   );

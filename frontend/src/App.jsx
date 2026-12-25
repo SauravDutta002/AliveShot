@@ -12,11 +12,12 @@ import Prime from './ui/Prime.jsx';
 import Lobby from './ui/Lobby.jsx';
 import Hud from './ui/Hud.jsx';
 import End from './ui/End.jsx';
+import Guns from './ui/Guns.jsx';
 
 const DEBUG = import.meta.env.DEV || location.hash === '#debug';
 export default function App() {
   const canvas = useRef(null), [game, setGame] = useState(null), [fail, setFail] = useState('');
-  const phase = useStore(s => s.phase), admin = useStore(s => s.admin && s.user?.admin), editing = useStore(s => s.editing);
+  const phase = useStore(s => s.phase), admin = useStore(s => s.admin && s.user?.admin), editing = useStore(s => s.editing), guns = useStore(s => s.guns);
   const loud = useStore(s => s.settings.music * s.settings.vol), calm = phase === 'menu' || phase === 'lobby';
   useEffect(() => { if (game) music.level(calm ? loud : 0); }, [game, calm, loud]);
   useEffect(() => { if (phase === 'menu' || phase === 'end') { const t = setTimeout(refreshAccount, 1500); return () => clearTimeout(t); } }, [phase]);
@@ -44,12 +45,13 @@ export default function App() {
       <canvas ref={canvas} className="stage" />
       <Backdrop ready={!!game} />
       {game && calm && <Prime />}
-      {phase === 'menu' && !admin && <Menu game={game} fail={fail} />}
-      {game && phase === 'lobby' && <Lobby game={game} />}
+      {phase === 'menu' && !admin && !guns && <Menu game={game} fail={fail} />}
+      {game && phase === 'lobby' && !guns && <Lobby game={game} />}
       {game && phase === 'play' && <Hud game={game} />}
       {game && phase === 'end' && <End game={game} />}
       {admin && phase === 'menu' && <Admin />}
-      {game && phase === 'lobby' && <MusicButton />}
+      {game && phase === 'lobby' && !guns && <MusicButton />}
+      {game && guns && phase !== 'end' && <Guns game={game} />}
       {editing && <TouchEditor />}
     </>
   );

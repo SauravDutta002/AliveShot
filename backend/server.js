@@ -20,7 +20,7 @@ const HOSTED = !!process.env.RENDER || process.env.NODE_ENV === 'production';
 // Optional comma-separated allow list, e.g. https://aliveshot.vercel.app
 const ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim().replace(/\/$/, '')).filter(Boolean);
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'frontend', 'dist');
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.json': 'application/json' };
 const MAX_ROOMS = 200, MAX_SOCKETS = 1200;
 const SAFE = {
   'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'strict-origin-when-cross-origin', 'cross-origin-opener-policy': 'same-origin-allow-popups', 'permissions-policy': 'camera=(), microphone=(), geolocation=()',
@@ -113,14 +113,14 @@ wss.on('connection', (ws, req) => {
       leave();
       room = new Room(newCode(), r => rooms.delete(r.code), hooks, m.map);
       rooms.set(room.code, room);
-      player = room.join(ws, m.name);
+      player = room.join(ws, m.name, m.sk);
       if (m.quick) room.practice();
     } else if (m.t === 'join') {
       const r = rooms.get(String(m.code ?? '').toUpperCase().trim());
       if (!r && !mayGuess(from)) return fail('Too many wrong codes. Wait a minute and try again.');
       if (!r) return fail('No room with that code. Check the code, or ask for a new invite.');
       if (r === room) return;
-      const p = r.join(ws, m.name);
+      const p = r.join(ws, m.name, m.sk);
       if (!p) return fail('That room is full.');
       leave(); room = r; player = p;
     } else if (m.t === 'leave') leave();

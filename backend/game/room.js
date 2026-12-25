@@ -1,4 +1,4 @@
-import { WEAPONS, RULES, MOVE, F, OPTIONS, DEFAULTS, GRENADE, TICK, reloadTime } from '../shared/config.js';
+import { WEAPONS, RULES, MOVE, F, OPTIONS, DEFAULTS, GRENADE, TICK, SKINS, cleanSkins, reloadTime } from '../shared/config.js';
 import { MAPS } from '../shared/maps.js';
 import { overlap, floorBelow, rayPlayer, stepNade, NADE_DT } from '../shared/physics.js';
 import { thinkBot, resetBot } from './bots.js';
@@ -41,13 +41,14 @@ export class Room {
   castLobby() {
     this.cast({
       t: 'lobby', code: this.code, host: this.host, state: this.state, opt: this.opt, bots: this.bots,
-      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, bot: !p.ws })),
+      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, bot: !p.ws, sk: p.skins })),
     });
   }
 
   // ---- membership ----
-  makePlayer(name, team, ws) {
+  makePlayer(name, team, ws, skins) {
     const p = {
+      skins: skins || WEAPONS.map(() => Math.floor(Math.random() * SKINS.length)), // bots wear whatever they like
       id: nextId++, name, team, ws, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, grounded: true, flags: 0,
       w: 0, hp: 0, alive: false, kills: 0, deaths: 0, assists: 0, ammo: [], nades: 0, reloadUntil: 0, lastFire: 0, budget: 0,
       respawnAt: 0, protect: 0, hurtAt: 0, hurtBy: 0, damagers: new Map(), hist: [], lastMove: 0, streak: 0, multi: 0, multiAt: 0, ping: 0,
@@ -55,10 +56,10 @@ export class Room {
     this.players.set(p.id, p);
     return p;
   }
-  join(ws, name) {
+  join(ws, name, skins) {
     if (this.humans.length >= RULES.maxPlayers) return null;
     const count = t => this.humans.filter(p => p.team === t).length;
-    const p = this.makePlayer(cleanName(name), count(0) <= count(1) ? 0 : 1, ws);
+    const p = this.makePlayer(cleanName(name), count(0) <= count(1) ? 0 : 1, ws, cleanSkins(skins));
     if (!this.host) this.host = p.id;
     this.send(p, { t: 'joined', id: p.id, code: this.code });
     this.fillBots(); this.castLobby();
@@ -270,9 +271,9 @@ export class Room {
     if (!p.alive || this.state !== 'play' || !vec(m.p, 90) || !num(m.y) || !num(m.x)) return;
     // switch first, so a corrected position never swallows a weapon change
     if (Number.isInteger(m.w) && WEAPONS[m.w] && m.w !== p.w) { p.w = m.w; p.reloadUntil = 0; p.budget = 1000; p.readyAt = now + 200; }
-    const [x, y, z] = m.p, dt = Math.min(1, (now - p.lastMove) / 1000), up = y - p.y;
-    // Distance is saved up over time and spent by moving. A late bundle of moves is fine, but nobody is faster than the rules on average.
-    p.travel = Math.min(11, p.travel + MOVE.slide * 1.08 * dt); p.climb = Math.min(5, p.climb + (this.level.pads.length ? 15 : 9) * dt); p.lastMove = now;
+    const [x, y, z] = m.p, dt = Math.min(2, (now - p.lastMove) / 1000), up = y - p.y;
+    // Distance is saved up over time and spent by moving. Moves that arrive late in one bundle are fine (up to two seconds, as on a shaky phone connection), but nobody is faster than the rules on average.
+    p.travel = Math.min(18, p.travel + MOVE.slide * 1.08 * dt); p.climb = Math.min(5, p.climb + (this.level.pads.length ? 15 : 9) * dt); p.lastMove = now;
     const flat = Math.hypot(x - p.x, z - p.z), frozen = now < this.goAt && flat > 0.6 + 0.2 * dt;
     // time off the ground: the longest jump or launch lands well before this
     const high = y > 0.6 && y - floorBelow(this.level, x, y + 0.1, z) > 0.6; if (!high) p.airSince = 0; else p.airSince ||= now;
@@ -304,6 +305,7 @@ export class Room {
         return;
       }
       case 'team': return this.switchTeam(p, m.team, now);
+      case 'skin': if (now - (p.skinAt || 0) > 250) { p.skinAt = now; p.skins = cleanSkins(m.v); this.castLobby(); } return;
     }
     if (p.id !== this.host) return;
     if (m.t === 'opt' && (this.state === 'lobby' || (this.state === 'end' && m.k === 'map')) && Object.hasOwn(OPTIONS, m.k) && OPTIONS[m.k].includes(m.v) && (this.bots || (m.k !== 'size' && m.k !== 'skill'))) { this.opt[m.k] = m.v; this.fillBots(); this.castLobby(); }

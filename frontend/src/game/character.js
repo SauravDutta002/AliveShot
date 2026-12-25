@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildGun, gunMaterial } from './guns.js';
 import { F, TEAMS } from '../shared/config.js';
+import { skinBox, wear } from './skins.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), DOWN = V(0, -1, 0), UP = V(0, 1, 0);
 const PELVIS = 0, TORSO = 1, HEAD = 2, THIGH = [3, 6], SHIN = [4, 7], FOOT = [5, 8], ARM = [9, 11], FORE = [10, 12], BONES = 13;
@@ -46,7 +47,7 @@ function buildKit() {
       ball(FORE[i], DARK, 0.0585, 0, 0, 0, 1, 1, 1, undefined, 14); tube(FORE[i], CLOTH2, [[-0.02, 0.05], [-0.036, 0.0565], [-0.09, 0.0535], [-0.2, 0.042], [-0.225, 0.036]]); tube(FORE[i], GLOVE, [[-0.185, 0.043], [-0.195, 0.046], [-0.235, 0.038]]); box(FORE[i], GLOVE, 0.082, 0.085, 0.09, 0, -0.275, -0.008); box(FORE[i], GLOVE, 0.03, 0.055, 0.03, s * -0.045, -0.262, -0.03); }
     const g = mergeGeometries(parts.map(p => { if (!p.index) p.setIndex(Array.from({ length: p.attributes.position.count }, (_, i) => i)); return p; })); g.boundingSphere = new THREE.Sphere(V(0, 1, 0), 1.9); return g;
   };
-  kit = { teams: [team(0), team(1)], guns: buildGun.map(f => f(1)), mats: {} }; for (const g of kit.guns) g.geometry.computeBoundingSphere();
+  kit = { teams: [team(0), team(1)], guns: buildGun.map(f => f(1)), mats: {} }; for (const g of kit.guns) { g.geometry.computeBoundingSphere(); g.box = skinBox(g.geometry); }
 }
 const RIM = [new THREE.Color(0.26, 0.09, 0.02), new THREE.Color(0.02, 0.13, 0.28)];
 /** Light-weight guns, also used to draw weapon icons. */
@@ -61,18 +62,25 @@ function limb(up, lo, a, t, l1, l2, px, py, pz) {
   up.position.copy(a); up.quaternion.setFromUnitVectors(DOWN, d0.copy(k0).sub(a).normalize()); lo.position.copy(k0); lo.quaternion.setFromUnitVectors(DOWN, d0.copy(e0).sub(k0).normalize());
 }
 export class Character {
-  constructor(team, name, friendly, plain = false) {
+  /** skins: this player's skin for every gun. shop: where to get them (see skins.js). */
+  constructor(team, name, friendly, plain = false, skins = null, shop = null) {
     if (!kit) buildKit(); this.team = team; this.root = new THREE.Group(); this.body = new THREE.Group(); this.root.add(this.body); this.shade = { value: V(1, 1, 1) };
     const bones = this.bones = Array.from({ length: BONES }, () => new THREE.Bone()); for (const b of bones) this.body.add(b);
-    this.mat = this.material(plain); this.mesh = new THREE.SkinnedMesh(kit.teams[team], this.mat); this.mesh.boundingSphere = kit.teams[team].boundingSphere.clone(); this.mesh.boundingSphere.radius = 2.4; this.body.add(this.mesh); this.mesh.bind(new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), new THREE.Matrix4());
-    this.gun = new THREE.Mesh(kit.guns[0].geometry, this.mat); this.body.add(this.gun); for (const o of [this.mesh, this.gun]) o.castShadow = o.receiveShadow = true; [this.pelvis, this.torso, this.head] = bones;
+    this.skins = skins; this.shop = shop; this.plain = plain; this.mat = this.material(); this.gunMat = this.material(true); this.mesh = new THREE.SkinnedMesh(kit.teams[team], this.mat); this.mesh.boundingSphere = kit.teams[team].boundingSphere.clone(); this.mesh.boundingSphere.radius = 2.4; this.body.add(this.mesh); this.mesh.bind(new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), new THREE.Matrix4());
+    this.gun = new THREE.Mesh(kit.guns[0].geometry, this.gunMat); this.body.add(this.gun); for (const o of [this.mesh, this.gun]) o.castShadow = o.receiveShadow = true; [this.pelvis, this.torso, this.head] = bones;
     this.legs = [0, 1].map(i => ({ s: i ? 1 : -1, up: bones[THIGH[i]], lo: bones[SHIN[i]], ft: bones[FOOT[i]] })); this.arms = [0, 1].map(i => ({ s: i ? 1 : -1, up: bones[ARM[i]], lo: bones[FORE[i]] }));
     this.phase = Math.random() * 6; this.move = V(); this.crouch = 0; this.kick = 0; this.w = -1; this.rel = 0; this.dead = 0; this.air = 0; this.aim = 0; this.sp = 0; this.pitch = 0; this.flinch = 0; this.time = Math.random() * 9;
     if (friendly) this.root.add(this.tag = nameTag(name, TEAMS[team].color));
   }
-  material(plain) { const m = gunMaterial({ plain, shade: this.shade, body: true, rim: RIM[this.team] }); this.plain = plain; return m; }
+  material(skin) { return gunMaterial({ plain: this.plain, shade: this.shade, body: true, rim: RIM[this.team], skin: !!skin }); }
   /** Simpler surfaces on the low quality level. */
-  setPlain(plain) { if (plain === this.plain) return; this.mat.dispose(); this.mesh.material = this.gun.material = this.mat = this.material(plain); }
+  setPlain(plain) { if (plain === this.plain) return; this.plain = plain; this.mat.dispose(); this.gunMat.dispose(); this.mesh.material = this.mat = this.material(); this.gun.material = this.gunMat = this.material(true); this.dress(); }
+  setSkins(l) { if (l && l.join() !== this.skins?.join()) { this.skins = l; this.dress(); } }
+  /** Puts the right skin on the gun in hand; it appears as soon as it has been painted. */
+  dress() {
+    const w = this.w, m = this.gunMat, t = this.shop && w >= 0 ? this.shop.get(w, this.skins?.[w] || 0, kit.guns[w].box, 512) : null; this.worn = t; wear(m.skin, t?.painted ? t : null);
+    if (t && !t.painted) { (t.then ??= []).push(() => { if (this.worn === t && this.gunMat === m) wear(m.skin, t); }); this.shop.finish(); }
+  }
   hit() { this.flinch = 1; }
   die(dir) { this.dead = 0.0001; this.fall = dir ? Math.atan2(dir[0], dir[1]) : 0; this.spin = (Math.random() - 0.5) * 1.2; if (this.tag) this.tag.visible = false; }
   revive() { this.dead = 0; this.body.rotation.set(0, 0, 0); this.body.position.set(0, 0, 0); this.root.visible = true; if (this.tag) this.tag.visible = true; }
@@ -83,7 +91,7 @@ export class Character {
       this.dead += dt; const t = Math.min(1, this.dead / 0.55), e = t * t * (1.6 - 0.6 * t), rel = this.fall - this.root.rotation.y;
       this.body.quaternion.setFromAxisAngle(d0.set(Math.cos(rel), 0, -Math.sin(rel)), e * 1.5).multiply(tq.setFromAxisAngle(UP, e * this.spin)); this.body.position.y = Math.sin(t * Math.PI) * 0.12 + e * 0.14 - Math.max(0, this.dead - 2.8) * 0.4; this.root.visible = this.dead < 3.8; if (!this.root.visible) return;
     } else this.root.rotation.y = s.yaw;
-    if (s.w !== this.w) { this.w = s.w; this.gun.geometry = kit.guns[s.w].geometry; }
+    if (s.w !== this.w) { this.w = s.w; this.gun.geometry = kit.guns[s.w].geometry; this.dress(); }
     const f = this.dead ? 0 : s.flags, cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), lx = s.vx * cy - s.vz * sy, lz = s.vx * sy + s.vz * cy, d = this.dead ? Math.min(1, this.dead * 3) : 0;
     this.move.x += (lx - this.move.x) * k(12); this.move.z += (lz - this.move.z) * k(12); const sp = this.dead ? 0 : Math.hypot(this.move.x, this.move.z), sl = f & F.slide ? 1 : 0;
     this.crouch += ((f & (F.crouch | F.slide) ? 1 : 0) - this.crouch) * k(12); this.air += ((f & F.air ? 1 : 0) - this.air) * k(12); this.sp += ((f & F.sprint ? 1 : 0) - this.sp) * k(9); this.aim += ((f & F.ads ? 1 : 0) - this.aim) * k(10); this.rel += ((f & F.reload ? 1 : 0) - this.rel) * k(9); this.pitch += (s.pitch - this.pitch) * k(18);
@@ -108,7 +116,7 @@ export class Character {
     if (this.tag) { this.tag.position.y = 2.12 - c * 0.5; const z = 0.26 * (s.zoom || 1); this.tag.scale.set(z, z / 4, 1); }
   }
   muzzle(out) { const w = Math.max(0, this.w); this.gun.updateWorldMatrix(true, false); return out.copy(kit.guns[w].points.muzzle).applyMatrix4(this.gun.matrixWorld); }
-  dispose() { this.root.removeFromParent(); this.mat.dispose(); this.mesh.skeleton.dispose(); if (this.tag) { this.tag.material.map.dispose(); this.tag.material.dispose(); } }
+  dispose() { this.root.removeFromParent(); this.mat.dispose(); this.gunMat.dispose(); this.worn = null; this.mesh.skeleton.dispose(); if (this.tag) { this.tag.material.map.dispose(); this.tag.material.dispose(); } }
 }
 function nameTag(name, color) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d'); g.font = '700 34px "Saira Condensed", sans-serif'; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = 'rgba(0,0,0,.6)'; g.strokeText(name, 128, 30); g.fillStyle = '#fff'; g.fillText(name, 128, 30);

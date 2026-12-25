@@ -42,6 +42,17 @@ daylight once (it takes a few minutes), so the game does not have to. Commit the
 The menu and lobby theme is `frontend/src/assets/theme.mp3`, an original piece whose source is `frontend/tools/theme.js`.
 Replace the file to change the music, and update `LEAD` and `LOOP` in `frontend/src/game/music.js` to match its length.
 
+## Skins
+
+Every gun has twelve looks, chosen on the *Guns and skins* screen (menu, lobby or pause). The choice is saved in the browser and
+everybody in the match sees it. All of them are free for now.
+
+To add one: put its name at the end of `SKINS` in `backend/shared/config.js` (the order is the id sent over the network, so never reorder),
+paint it in `RECIPE` and `LOOK` in `frontend/src/game/skins.js`, then remake the small pictures with `frontend/tools/skin-pictures.js`.
+
+Gunshots are mixed from [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library)
+by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney, which is in the public domain (CC0).
+
 ## Playing on a phone
 
 Open the invite link and turn the phone sideways. Left thumb moves (push far forward to sprint), right thumb looks,
@@ -100,7 +111,9 @@ and `node tools/smoke-cheat.js` (speed, flying, fire rate and room code guessing
 | Gun damage, fire rate, recoil, match rules | `backend/shared/config.js` |
 | Maps | See "Maps" above |
 | Gun models and sights | `frontend/src/game/guns.js` |
-| Sounds | `frontend/src/game/synth.js` |
+| Skins | See "Skins" below |
+| Gunshots | `frontend/tools/gun-sounds.py` (makes `assets/guns.mp3`) |
+| Other sounds | `frontend/src/game/synth.js` |
 | Bot behaviour | `backend/game/bots.js` |
 
 Edit shared code in `backend/shared` only. `npm run dev` and `npm run build` copy it to `frontend/src/shared`;
