@@ -9,6 +9,7 @@ import { Cross } from './Cross.jsx';
 import Scope from './Scope.jsx';
 import Touch from './Touch.jsx';
 import { place } from './buttons.jsx';
+import { People, Talkers } from './Voice.jsx';
 import { Invite } from './Lobby.jsx';
 
 /** Where the player put this card on a phone, if they moved it. */
@@ -90,7 +91,7 @@ function Pause({ game }) {
       <button className="btn main" autoFocus onClick={() => game.lock()}>{touch ? 'Resume' : 'Click to play'}</button>
       <button className="btn" onClick={() => set({ guns: true })}><FaGun aria-hidden="true" /> Guns and skins</button><SwitchTeam />{toast && <p className="wait" role="status">{toast.text}</p>}
       <button className="btn leave" onClick={() => game.leave()}><FaRightFromBracket aria-hidden="true" /> Leave match</button>{hostMe && <p className="note">If you leave, someone else becomes host.</p>}
-      <Invite code={code || ''} />
+      <People /><Invite code={code || ''} />
       <nav>{[['set', 'Settings'], ['keys', 'Controls']].map(([k, l]) => <button key={k} aria-expanded={tab === k} onClick={() => setTab(k)}>{l}</button>)}</nav>
       {tab === 'set' ? <Settings game={game} /> : <Controls />}
     </div></div>
@@ -105,7 +106,7 @@ export default function Hud({ game }) {
       <Cross reg={reg('cross')} />
       <div className="hitmark" ref={reg('hit')}><i /><i /><i /><i /></div>
       <div className="numbers" ref={reg('numbers')} /><div className="dmg" ref={reg('dmg')} />
-      <Top /><Feed />{!dead && <><Vitals /><Ammo /></>}<Dead />
+      <Top /><Feed /><Talkers />{!dead && <><Vitals /><Ammo /></>}<Dead />
       {banner && !dead && <div className="banner" key={banner.key}><b>{banner.title}</b><span>{banner.sub}</span></div>}
       {toast && (locked || chatOpen) && <div className="toast" key={toast.key}>{toast.text}</div>}
       {count > 0 && <div className="countdown"><p>You are <b className={'c' + team}>{TEAMS[team].name}</b></p><strong key={count}>{count}</strong></div>}

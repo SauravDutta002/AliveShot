@@ -26,7 +26,7 @@ nav { display: flex; gap: 20px; } nav button { background: none; border: 0; padd
 .settings { display: grid; gap: 14px; } .row { display: grid; grid-template-columns: 145px 1fr 48px; gap: 12px; align-items: center; } .row output { text-align: right; } .row input[type=range] { accent-color: var(--ember); width: 100%; } .row input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--ember); }
 .seg { display: flex; grid-column: 2 / 4; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; } .seg button { flex: 1; border: 0; background: none; padding: 7px; } .seg button[aria-pressed=true] { background: var(--bone); color: var(--ink); font-weight: 700; }
 
-.lobby { position: fixed; inset: 0; overflow: auto; padding: 28px clamp(20px, 5vw, 80px); display: grid; align-content: center; gap: 22px; background: rgba(14, 16, 19, .55); }
+.lobby { position: fixed; inset: 0; overflow: auto; padding: 28px clamp(20px, 5vw, 80px); display: grid; align-content: safe center; gap: 22px; background: rgba(14, 16, 19, .55); }
 .lobby > * { width: 100%; max-width: 1180px; margin-inline: auto; } .lobby header { display: flex; justify-content: space-between; align-items: end; gap: 20px; flex-wrap: wrap; }
 .invite { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; } .invite .code { font-size: 72px; font-weight: 900; line-height: .9; -webkit-user-select: text; user-select: text; } .invite div { display: grid; gap: 7px; justify-items: start; min-width: 0; } .invite code { font: inherit; color: var(--dim); -webkit-user-select: text; user-select: text; overflow-wrap: anywhere; }
 .teams { display: grid; grid-template-columns: 1fr 1fr 340px; gap: 16px; align-items: stretch; } .team { background: var(--panel); border-radius: 6px; padding: 20px; display: flex; flex-direction: column; min-height: 330px; }
@@ -218,3 +218,11 @@ html, body { overscroll-behavior: none; -webkit-touch-callout: none; -webkit-tap
 .pause .note { padding: 0; background: none; color: var(--dim); font-size: 16px; text-align: center; margin-top: -10px; }
 @media (max-width: 760px) { .mobile .top { scale: .62; left: 53%; } }
 .bots { display: flex; gap: 8px; } .bots .btn { flex: 1; padding-inline: 10px; white-space: nowrap; } .bots select { flex: none; padding: 8px; font-weight: 600; } @media (max-height: 500px) { .bots select { padding: 5px 8px; font-size: 17px; } }
+
+/* ---- voice ---- */
+.btn.live, .touch .b-mic.on { background: #1f8f4e; border-color: #8be0ac; color: #fff; } .btn.live:hover:not(:disabled) { background: #27a95d; } .touch .b-mic.on svg { fill: #fff; } .mic p { color: #ffc9a8; font-size: 16px; max-width: 34ch; margin-top: 4px; }
+.mouth { flex: none; display: inline-grid; place-items: center; min-width: 34px; min-height: 30px; margin-left: 8px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--dim); font-size: 18px; } button.mouth:hover { background: rgba(243, 233, 216, .16); color: var(--bone); } .mouth.talks { color: #5fe39a; } .mouth[aria-pressed=true] { color: #ff6a4a; } .team li .mouth { margin-right: auto; }
+.talkers { position: absolute; left: 28px; bottom: 128px; display: grid; gap: 4px; justify-items: start; } .talkers li { display: flex; align-items: center; gap: 8px; padding: 3px 10px; border-radius: 4px; background: rgba(14, 16, 19, .62); font-weight: 600; } .talkers .own { color: var(--dim); font-weight: 500; font-size: 16px; } .talkers .own.on { color: #5fe39a; } .chat { bottom: 200px; } .chat.inline { bottom: auto; }
+.mobile .talkers { left: calc(max(10px, env(safe-area-inset-left)) + 150px); top: 58px; bottom: auto; font-size: 15px; } .people { display: grid; gap: 8px; } .people .btn { width: 100%; } .people li { display: flex; align-items: center; justify-content: space-between; padding: 2px 0; border-top: 1px solid var(--line); }
+@media (max-width: 760px) { .touch .sys { gap: 5px; } .touch .sys .tb { width: 40px; height: 40px; } .mobile .top { scale: .58; left: 49%; } }
+svg.mouth { min-width: 0; min-height: 0; width: 17px; height: 17px; align-self: center; color: #5fe39a; }

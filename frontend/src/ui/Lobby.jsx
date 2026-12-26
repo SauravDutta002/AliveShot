@@ -5,6 +5,7 @@ import { net } from '../net.js';
 import { OPTIONS, TEAMS } from '../shared/config.js';
 import { MAPS } from '../shared/maps.js';
 import { MapPicker } from './maps.jsx';
+import { MicButton, Mouth } from './Voice.jsx';
 import { Chat } from './Hud.jsx';
 
 export function inviteLink(code, lan) {
@@ -37,14 +38,14 @@ export default function Lobby({ game }) {
   const empty = emptySide(lobby);
   return (
     <main className="lobby">
-      <header><Invite code={lobby.code} /><div className="side-acts"><button className="btn" onClick={() => set({ guns: true })}><FaGun aria-hidden="true" /> Guns and skins</button><button className="btn leave" onClick={() => game.leave()}><FaRightFromBracket aria-hidden="true" /> Leave room</button></div></header>
+      <header><Invite code={lobby.code} /><div className="side-acts"><MicButton /><button className="btn" onClick={() => set({ guns: true })}><FaGun aria-hidden="true" /> Guns and skins</button><button className="btn leave" onClick={() => game.leave()}><FaRightFromBracket aria-hidden="true" /> Leave room</button></div></header>
       <div className="teams">
         {TEAMS.map((t, i) => {
           const list = lobby.players.filter(p => p.team === i).sort((a, b) => a.bot - b.bot);
           return (
             <section key={t.name} className={'team t' + i}>
               <h2>{t.name}<small>{list.length}</small></h2>
-              <ul>{list.map(p => <li key={p.id} className={(p.bot ? 'bot' : '') + (p.id === me ? ' me' : '')}>{p.name}<span>{p.bot ? 'Bot' : p.id === lobby.host ? 'Host' : ''}</span></li>)}{!list.length && <li className="bot">No one yet</li>}</ul>
+              <ul>{list.map(p => <li key={p.id} className={(p.bot ? 'bot' : '') + (p.id === me ? ' me' : '')}>{p.name}<Mouth p={p} /><span>{p.bot ? 'Bot' : p.id === lobby.host ? 'Host' : ''}</span></li>)}{!list.length && <li className="bot">No one yet</li>}</ul>
               {mine !== i && <button className="btn" onClick={() => net.send({ t: 'team', team: i })}>Join {t.name}</button>}
             </section>
           );

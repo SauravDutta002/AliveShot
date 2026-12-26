@@ -16,6 +16,7 @@ import { Effects } from './fx.js';
 import { SkinShop, skinTime, wear } from './skins.js';
 import { audio } from './audio.js';
 import { net } from '../net.js';
+import { voice } from '../voice.js';
 import { get, set } from '../store.js';
 import { goFullscreen, keepAwake, buzz } from '../device.js';
 
@@ -42,7 +43,7 @@ export class Game {
     this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(70, 1, 0.06, 900); const T = this.T = makeTextures(); this.worlds = new Map(); this.world = null; this.shop = new SkinShop(R); this.vm = new ViewModel(null, T.flash); this.fx = new Effects(this.scene, T);
     this.remotes = new Map(); this.keys = new Set(); this.me = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grounded: true }; this.yaw = this.pitch = 0; this.rec = [0, 0]; this.w = 0; this.last = 0; this.ammo = WEAPONS.map(w => ({ mag: w.mag, res: w.reserve })); this.nades = 2; this.nextShot = 0; this.h = MOVE.stand; this.stepY = 0; this.slideT = 0; this.bloom = 0; this.hurt = 0; this.time = 0; this.sendAt = 0; this.orbit = 0.6; this.stepDist = 0; this.scale = 1; this.slow = 0;  this.fov = 70; this.uid = 0; this.stick = [0, 0]; this.stickRun = false; this.target = null;
     this.zoomI = 0; this.breath = BREATH; this.steady = 1; this.aimOff = [0, 0]; this.lag = [0, 0]; this.late = 55; this.delay = 100; this.e0 = V(); this.d0 = V();
-    this.applySettings(); this.events(); this.icons(); net.on = m => this.msg(m); net.early.splice(0).forEach(m => this.msg(m));
+    this.applySettings(); this.events(); this.icons(); net.on = m => this.msg(m); net.sound = b => voice.packet(b); net.early.splice(0).forEach(m => this.msg(m));
     this.prev = performance.now(); this.frame = this.frame.bind(this); this.raf = requestAnimationFrame(this.frame); set({ ready: true });
   }
   /** The room's map, or the one picked in the menu. */
@@ -156,9 +157,9 @@ export class Game {
     on(window, 'wheel', e => { if (get().locked && Math.abs(e.deltaY) > 1) { const now = performance.now(); if (now - (this.wheelAt || 0) > 90) { this.wheelAt = now; if (get().scoped) this.zoom(e.deltaY < 0 ? 1 : 0); else this.select((this.w + (e.deltaY > 0 ? 1 : WEAPONS.length - 1)) % WEAPONS.length); } } }, { passive: true });
     on(window, 'keydown', e => {
       if (e.target.closest?.('input,select')) return; if (!this.playing) return; if (e.code === 'Tab') { e.preventDefault(); set({ showScores: true }); return; } if (!get().locked) return; if (e.code === 'Enter' || e.code === 'KeyT') { e.preventDefault(); document.exitPointerLock(); set({ chatOpen: true }); return; } if (['Space', 'Slash', 'Quote'].includes(e.code)) e.preventDefault(); if (e.repeat) return; this.keys.add(e.code);
-      const n = /^Digit[1-9]$/.test(e.code) ? e.code[5] - 1 : -1; if (n >= 0 && n < WEAPONS.length) this.select(n); else if (e.code === 'KeyQ') this.select(this.last); else if (e.code === 'KeyR') this.reload(); else if (e.code === 'KeyG') this.toss(); else if (e.code === 'KeyC') this.trySlide = true; else if (e.code === 'KeyV' && get().scoped) this.zoom(); else if (e.code === 'Space') this.jumpAt = performance.now();
+      const n = /^Digit[1-9]$/.test(e.code) ? e.code[5] - 1 : -1; if (n >= 0 && n < WEAPONS.length) this.select(n); else if (e.code === 'KeyQ') this.select(this.last); else if (e.code === 'KeyR') this.reload(); else if (e.code === 'KeyG') this.toss(); else if (e.code === 'KeyM') voice.toggle(); else if (e.code === 'KeyB') voice.hold(true); else if (e.code === 'KeyC') this.trySlide = true; else if (e.code === 'KeyV' && get().scoped) this.zoom(); else if (e.code === 'Space') this.jumpAt = performance.now();
     });
-    on(window, 'keyup', e => { this.keys.delete(e.code); if (e.code === 'Tab') set({ showScores: false }); }); on(window, 'blur', () => { this.keys.clear(); this.fire = this.aim = false; set({ showScores: false }); });
+    on(window, 'keyup', e => { this.keys.delete(e.code); if (e.code === 'Tab') set({ showScores: false }); if (e.code === 'KeyB') voice.hold(false); }); on(window, 'blur', () => { if (get().held) voice.hold(false); this.keys.clear(); this.fire = this.aim = false; set({ showScores: false }); });
   }
   // ---- touch input (see ui/Touch.jsx) ----
   wakeAudio() { audio.init(); }
@@ -195,7 +196,9 @@ export class Game {
   msg(m) {
     const S = get();
     switch (m.t) {
-      case 'joined': history.replaceState(null, '', '?room=' + m.code); set({ me: m.id, phase: 'lobby', error: '', chat: [], end: null, lobby: null }); break;
+      case 'rtc': voice.signal(m); break;
+      case 'relay': voice.detours(m.n); break;
+      case 'joined': voice.close(); voice.join(); history.replaceState(null, '', '?room=' + m.code); set({ me: m.id, phase: 'lobby', error: '', chat: [], end: null, lobby: null }); break;
       case 'lobby': { const was = this.info(S.me)?.team; set({ lobby: m }); if (S.phase !== 'menu') this.syncMap(); const side = this.info(S.me)?.team; if (m.state === 'lobby' && S.phase !== 'menu') { this.clear(); set({ phase: 'lobby', end: null }); } const ids = new Set(m.players.map(p => p.id)); for (const [id, r] of this.remotes) if (!ids.has(id) || r.team !== m.players.find(p => p.id === id).team) { r.c.dispose(); this.remotes.delete(id); } for (const p of m.players) this.remotes.get(p.id)?.c.setSkins(p.sk);
         // friend and enemy looks depend on our own side, so rebuild everyone after a switch
         if (S.phase === 'play' && was !== undefined && side !== was) { for (const r of this.remotes.values()) r.c.dispose(); this.remotes.clear();  this.toast(`You are now on ${TEAMS[side].name}`); } break; }
@@ -217,14 +220,14 @@ export class Game {
       case 'pk': this.setPick(m.i, !!m.on); if (!m.on) { const k = level.pickups[m.i]; if (m.by === S.me) { audio.play('pick', { gain: 0.8 }); if (k.k === 'ammo') { this.ammo.forEach((a, i) => { a.res = WEAPONS[i].reserve; }); this.nades = RULES.nades; this.syncAmmo(); this.toast('Ammo and grenades refilled'); } else this.toast('+60 health'); } else audio.play('pick', { gain: 0.5, at: k }); } break;
       case 'chat': { const c = { ...m, key: ++this.uid, at: Date.now() }; set({ chat: [...get().chat.slice(-30), c] }); break; }
       case 'end': { document.exitPointerLock?.(); keepAwake(false); this.fire = this.aim = false; const mine = this.info(S.me)?.team; set({ phase: 'end', end: { ...m, mine }, score: m.score, stats: toStats(m.stats), dead: null, scoped: false, showScores: false, chatOpen: false }); audio.play(m.win === mine ? 'win' : 'lose', { vary: 0, gain: 0.9 }); this.orbit = Math.random() * 6; break; }
-      case 'lost': this.clear(); document.exitPointerLock?.(); set({ phase: 'menu', lobby: null, error: 'Connection to the server was lost. Rejoin with the room code if the match is still on.' }); this.syncMap(); break;
+      case 'lost': voice.close(); this.clear(); document.exitPointerLock?.(); set({ phase: 'menu', lobby: null, error: 'Connection to the server was lost. Rejoin with the room code if the match is still on.' }); this.syncMap(); break;
     }
   }
   get team() { return this.info(get().me)?.team ?? 0; }
   setPick(i, on) { this.picksOn[i] = on; if (this.world) this.world.picks[i].visible = on; }
   setPicks(p) { p.forEach((v, i) => this.setPick(i, !!v)); }
   clear() { for (const r of this.remotes.values()) r.c.dispose(); this.remotes.clear(); this.alive = false; this.deadAt = 0; this.hurt = 0; }
-  leave() { net.send({ t: 'leave' }); this.clear(); document.exitPointerLock?.(); history.replaceState(null, '', location.pathname); set({ phase: 'menu', lobby: null, end: null, error: '' }); this.syncMap(); }
+  leave() { voice.close(); net.send({ t: 'leave' }); this.clear(); document.exitPointerLock?.(); history.replaceState(null, '', location.pathname); set({ phase: 'menu', lobby: null, end: null, error: '' }); this.syncMap(); }
   onSpawn(m) {
     const S0 = get();
     if (m.id === S0.me) {

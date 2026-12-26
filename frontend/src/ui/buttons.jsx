@@ -1,8 +1,8 @@
 // The phone controls: one list drives both the game overlay and the layout editor.
-import { FaCommentDots, FaListOl, FaPause } from 'react-icons/fa6';
+import { FaCommentDots, FaListOl, FaMicrophone, FaPause } from 'react-icons/fa6';
 import { GiBullets, GiCrosshair, GiGrenade, GiJumpAcross, GiKneeling, GiReloadGunBarrel } from 'react-icons/gi';
 
-export const ICONS = { fire: GiBullets, fire2: GiBullets, aim: GiCrosshair, jump: GiJumpAcross, crouch: GiKneeling, reload: GiReloadGunBarrel, nade: GiGrenade, chat: FaCommentDots, score: FaListOl, pause: FaPause };
+export const ICONS = { fire: GiBullets, fire2: GiBullets, aim: GiCrosshair, jump: GiJumpAcross, crouch: GiKneeling, reload: GiReloadGunBarrel, nade: GiGrenade, chat: FaCommentDots, score: FaListOl, pause: FaPause, mic: FaMicrophone };
 export const BUTTONS = [['fire', 'Fire'], ['fire2', 'Left fire'], ['aim', 'Scope'], ['jump', 'Jump'], ['crouch', 'Crouch or slide'], ['reload', 'Reload'], ['nade', 'Grenade']];
 export const NAMES = { ...Object.fromEntries(BUTTONS), slots: 'Guns', stick: 'Move stick', vitals: 'Health', ammo: 'Bullets' };
 /** Saved positions are fractions of the screen, so a layout survives a change of phone or orientation. */

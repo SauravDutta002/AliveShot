@@ -23,7 +23,7 @@ const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fron
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.json': 'application/json' };
 const MAX_ROOMS = 200, MAX_SOCKETS = 1200;
 const SAFE = {
-  'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'strict-origin-when-cross-origin', 'cross-origin-opener-policy': 'same-origin-allow-popups', 'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+  'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'strict-origin-when-cross-origin', 'cross-origin-opener-policy': 'same-origin-allow-popups', 'permissions-policy': 'camera=(), microphone=(self), geolocation=()',
   'content-security-policy': "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' ws: wss: https:; frame-src https://accounts.google.com/gsi/; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 };
 /** Counts something per address and says whether it is still within the limit for the time window. */
@@ -54,7 +54,7 @@ const server = http.createServer((req, res) => {
 function decodeURIComponentSafe(s) { try { return decodeURIComponent(s); } catch { return '/'; } }
 
 const wss = new WebSocketServer({
-  server, maxPayload: 2048, perMessageDeflate: false,
+  server, maxPayload: 16384, perMessageDeflate: false,
   verifyClient: ({ origin, req }) => (!ORIGINS.length || ORIGINS.includes(origin)) && wss.clients.size < MAX_SOCKETS && (sockets.get(address(req)) || 0) < 40,
 });
 
@@ -93,10 +93,12 @@ wss.on('connection', (ws, req) => {
   const leave = () => { if (room && player) room.leave(player); room = player = null; };
   ws.send(JSON.stringify({ t: 'hello', lan: HOSTED ? null : lan()[0] || null }));
 
-  ws.on('message', raw => {
+  ws.on('message', (raw, binary) => {
     const now = Date.now();
     if (now - windowAt > 1000) { windowAt = now; count = 0; }
     if (++count > 200) { if (count > 600) ws.terminate(); return; }
+    if (binary) { if (room) room.onVoice(player, raw); return; }
+    if (raw.length > 2048 && !raw.subarray(0, 12).includes('"rtc"')) return; // only connection details for voice are this long
     let m;
     try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;

@@ -42,7 +42,7 @@ export class Room {
   castLobby() {
     this.cast({
       t: 'lobby', code: this.code, host: this.host, state: this.state, opt: this.opt, bots: this.bots,
-      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, bot: !p.ws, sk: p.skins })),
+      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, team: p.team, bot: !p.ws, sk: p.skins, v: p.voice || 0 })),
     });
   }
 
@@ -73,7 +73,7 @@ export class Room {
   }
   leave(p) {
     if (this.state === 'play') this.saveStats(p, false, false);
-    this.players.delete(p.id);
+    this.players.delete(p.id); for (const id of p.needs || []) this.needed(id);
     const h = this.humans;
     if (!h.length) { this.closed = true; clearTimeout(this.timer); this.onEmpty(this); return; }
     if (this.host === p.id) this.host = h[0].id;
@@ -290,6 +290,14 @@ export class Room {
   }
   /** Looks for a wall between the last spot and the new one. */
   blocked(p, x, y, z, flat) { const n = Math.ceil(flat / 0.3), h = Math.max(p.y, y) + 0.5; for (let i = 1; i < n; i++) if (overlap(this.level, p.x + (x - p.x) * i / n, h, p.z + (z - p.z) * i / n, 0.6, 0.12) >= 0) return true; return false; }
+  // ---- voice: the server introduces players to each other, and carries sound only for pairs that cannot connect directly ----
+  needed(id) { const q = this.players.get(id); if (q) this.send(q, { t: 'relay', n: this.humans.filter(o => o.needs?.has(id)).length }); }
+  /** One 40 ms piece of speech. */
+  onVoice(p, raw) {
+    const now = performance.now(); if (now - (p.talkAt || 0) > 1000) { p.talkAt = now; p.talkN = 0; } if (raw.length < 20 || raw.length > 400 || ++p.talkN > 32 || p.voice !== 2) return;
+    const out = Buffer.allocUnsafe(4 + raw.length); out.writeUInt32BE(p.id); raw.copy(out, 4);
+    for (const o of this.humans) if (o !== p && o.needs?.has(p.id) && o.ws.readyState === 1 && o.ws.bufferedAmount < 40000) o.ws.send(out); // a slow connection keeps its room for the game
+  }
   onMessage(p, m) {
     const now = performance.now();
     switch (m.t) {
@@ -306,6 +314,12 @@ export class Room {
         return;
       }
       case 'team': return this.switchTeam(p, m.team, now);
+      case 'voice': if ([0, 1, 2].includes(m.v)) { p.voice = m.v; this.voiceTimer ??= setTimeout(() => { this.voiceTimer = null; if (!this.closed) this.castLobby(); }, 120); } return;
+      case 'rtc': {
+        if (now - (p.rtcAt || 0) > 10000) { p.rtcAt = now; p.rtcN = 0; } const q = this.players.get(m.to);
+        if (q?.ws && q !== p && p.voice && q.voice && typeof m.d === 'string' && m.d.length < 12000 && ++p.rtcN <= 60) this.send(q, { t: 'rtc', from: p.id, d: m.d }); return;
+      }
+      case 'need': if (this.players.get(m.id)?.ws && m.id !== p.id && !!m.on !== !!p.needs?.has(m.id)) { p.needs ??= new Set(); if (m.on) p.needs.add(m.id); else p.needs.delete(m.id); this.needed(m.id); } return;
       case 'skin': if (now - (p.skinAt || 0) > 250) { p.skinAt = now; p.skins = cleanSkins(m.v); this.castLobby(); } return;
     }
     if (p.id !== this.host) return;

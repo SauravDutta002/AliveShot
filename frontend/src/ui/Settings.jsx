@@ -19,6 +19,7 @@ export default function Settings({ game }) {
       {touch && <div className="row"><span>Button layout</span><button className="btn wide" onClick={() => set({ editing: true })}>Move buttons, health and bullets</button></div>}
       {slider('fov', 'Field of view', 65, 105, 1, v => v + '°')}
       {slider('vol', 'Volume', 0, 1, 0.05, v => Math.round(v * 100) + '%')}
+      {slider('voice', 'Other players\' voices', 0, 1, 0.05, v => v ? Math.round(v * 100) + '%' : 'Off')}
       {slider('music', 'Menu music', 0, 1, 0.05, v => v ? Math.round(v * 100) + '%' : 'Off')}
       <div className="row"><span>Graphics</span>
         <div className="seg" role="group" aria-label="Graphics quality">{['auto', 'low', 'medium', 'high'].map(q => <button key={q} aria-pressed={s.quality === q} onClick={() => put('quality', q)}>{q[0].toUpperCase() + q.slice(1)}</button>)}</div>
@@ -43,6 +44,6 @@ export default function Settings({ game }) {
     </div>
   );
 }
-export const CONTROLS = [['W A S D', 'Move'], ['Shift', 'Sprint'], ['Space', 'Jump'], ['C', 'Crouch, or slide while sprinting'], ['Left click', 'Fire'], ['Right click', 'Aim / scope'], ['Shift, V', 'Steady the scope, change zoom'], ['R', 'Reload'], ['1 – 6, wheel', 'Switch gun'], ['Q', 'Last gun'], ['G', 'Grenade'], ['Tab', 'Scoreboard'], ['Enter', 'Chat'], ['Esc', 'Pause']];
-const GESTURES = [['Left thumb', 'Drag to move. Push far forward to sprint'], ['Right thumb', 'Drag to look around'], ['Fire', 'Hold to shoot. Keep dragging to aim'], ['Aim', 'Tap for sights or scope, tap again to stop'], ['Crouch', 'Tap to crouch, or slide while sprinting'], ['Gun icons', 'Tap to switch guns'], ['Grenade', 'Tap to throw']];
+export const CONTROLS = [['W A S D', 'Move'], ['Shift', 'Sprint'], ['Space', 'Jump'], ['C', 'Crouch, or slide while sprinting'], ['Left click', 'Fire'], ['Right click', 'Aim / scope'], ['Shift, V', 'Steady the scope, change zoom'], ['R', 'Reload'], ['1 – 6, wheel', 'Switch gun'], ['Q', 'Last gun'], ['G', 'Grenade'], ['Tab', 'Scoreboard'], ['Enter', 'Chat'], ['M', 'Microphone on or off'], ['B', 'Hold to talk'], ['Esc', 'Pause']];
+const GESTURES = [['Left thumb', 'Drag to move. Push far forward to sprint'], ['Right thumb', 'Drag to look around'], ['Fire', 'Hold to shoot. Keep dragging to aim'], ['Aim', 'Tap for sights or scope, tap again to stop'], ['Crouch', 'Tap to crouch, or slide while sprinting'], ['Gun icons', 'Tap to switch guns'], ['Grenade', 'Tap to throw'], ['Microphone', 'Tap to talk to everyone, tap again to stop']];
 export const Controls = () => <dl className="keys">{(useStore(s => s.touch) ? GESTURES : CONTROLS).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;

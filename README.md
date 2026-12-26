@@ -53,6 +53,13 @@ paint it in `RECIPE` and `LOOK` in `frontend/src/game/skins.js`, then remake the
 Gunshots are mixed from [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library)
 by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney, which is in the public domain (CC0).
 
+## Voice chat
+
+Everybody in a room can talk to everybody, both teams, in the lobby and during matches. The microphone starts off: M turns it on or off,
+B talks while held, and phones have a button. Players can mute each other. Browsers only allow microphones on `https://` or `localhost`.
+Sound travels directly between players (which also means their internet addresses are visible to each other, as in most games with voice).
+If a network blocks that, the game server passes the sound on instead, which uses about 30 MB per hour of talking for each listener.
+
 ## Playing on a phone
 
 Open the invite link and turn the phone sideways. Left thumb moves (push far forward to sprint), right thumb looks,

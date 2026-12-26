@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useStore, set, get } from '../store.js';
+import { voice } from '../voice.js';
 import { WEAPONS } from '../shared/config.js';
 import { BUTTONS, Glyph, place } from './buttons.jsx';
 
@@ -8,7 +9,7 @@ const STICK = 52; // px of travel for full speed; pushing further forward sprint
 /** Touch layer: left side is a floating stick, right side looks, buttons may be held while dragging. */
 export default function Touch({ game }) {
   const layer = useRef(null), base = useRef(null), knob = useRef(null);
-  const w = useStore(s => s.w), icons = useStore(s => s.icons), nades = useStore(s => s.nades), dead = useStore(s => !!s.dead), aiming = useStore(s => s.aiming), scoped = useStore(s => s.scoped), zoom = useStore(s => s.zoom), low = useStore(s => s.low), scores = useStore(s => s.showScores), layout = useStore(s => s.settings.layout), opacity = useStore(s => s.settings.btnOpacity);
+  const w = useStore(s => s.w), icons = useStore(s => s.icons), nades = useStore(s => s.nades), dead = useStore(s => !!s.dead), aiming = useStore(s => s.aiming), scoped = useStore(s => s.scoped), micOn = useStore(s => s.mic === 'on'), zoom = useStore(s => s.zoom), low = useStore(s => s.low), scores = useStore(s => s.showScores), layout = useStore(s => s.settings.layout), opacity = useStore(s => s.settings.btnOpacity);
   const spot = place(layout, 'stick');
 
   useEffect(() => {
@@ -30,7 +31,7 @@ export default function Touch({ game }) {
       if (act === 'fire') firing(); else if (act) press(act);
     };
     const press = act => {
-      if (act === 'aim') game.toggleAim(); else if (act === 'zoom') game.zoom(); else if (act === 'jump') game.jump(); else if (act === 'crouch') game.toggleCrouch(); else if (act === 'reload') game.reload(); else if (act === 'nade') game.toss();
+      if (act === 'aim') game.toggleAim(); else if (act === 'zoom') game.zoom(); else if (act === 'mic') voice.toggle(); else if (act === 'jump') game.jump(); else if (act === 'crouch') game.toggleCrouch(); else if (act === 'reload') game.reload(); else if (act === 'nade') game.toss();
       else if (act[0] === 'w') game.select(+act[1]); else if (act === 'score') set({ showScores: !get().showScores });
       else if (act === 'pause') set({ locked: false, showScores: false }); else if (act === 'chat') set({ locked: false, chatOpen: true, showScores: false });
     };
@@ -65,7 +66,7 @@ export default function Touch({ game }) {
         {scoped && <button type="button" data-act="zoom" className="tb b-zoom" aria-label="Change zoom">{zoom}x</button>}
         <div className="slots" style={place(layout, 'slots')}>{WEAPONS.map((x, i) => <button type="button" key={x.id} data-act={'w' + i} className={i === w ? 'on' : ''} aria-label={x.name}>{icons && <img src={icons[i]} alt="" />}</button>)}</div>
       </div>
-      <div className="sys">{sys('chat', 'Chat')}{sys('score', 'Scoreboard', scores)}{sys('pause', 'Pause')}</div>
+      <div className="sys">{sys('mic', micOn ? 'Microphone is on' : 'Microphone is off', micOn)}{sys('chat', 'Chat')}{sys('score', 'Scoreboard', scores)}{sys('pause', 'Pause')}</div>
     </div>
   );
 }
