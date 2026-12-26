@@ -2,7 +2,7 @@
 import shots from '../assets/guns.mp3';
 import { SHOTS, MARK } from './gunsounds.js';
 
-let ctx, master, voices = 0, vol = 0.7, made = null; const raw = [], buf = {}, last = {};
+let ctx, master, voices = 0, vol = 0.7, made = null; const ear = { x: 0, y: 0, z: 0 }; const raw = [], buf = {}, last = {};
 const LOOPS = { harbor: { sea: 0.11 }, azure: { sea: 0.12, birds: 0.05 }, garden: { wind: 0.06, birds: 0.09 }, fort: { wind: 0.11, birds: 0.05 }, neon: { city: 0.13, wind: 0.05 } }; let place = null, around = [];
 const toBuffer = ([name, rate, chans]) => { const b = ctx.createBuffer(chans.length, chans[0].length, rate); chans.forEach((c, i) => b.copyToChannel(c, i)); (buf[name] ??= []).push(b); };
 const add = s => { if (ctx) toBuffer(s); else raw.push(s); if (ctx && LOOPS[place]?.[s[0]]) audio.ambience(place, true); };
@@ -38,14 +38,14 @@ export const audio = {
   },
   /** at: where it happens. ref: metres at which it still sounds at full loudness. Far sounds arrive later and duller, as in real life. */
   play(name, { gain = 1, rate = 1, at = null, ref = 6, vary = 0.04 } = {}) {
-    if (!ctx || ctx.state !== 'running') return; const l = ctx.listener; let far = 0, away = false;
-    if (at) { far = l.positionX ? Math.hypot(at.x - l.positionX.value, at.y - l.positionY.value, at.z - l.positionZ.value) : 0; if (voices > 48 && far > ref * 2) return; if (voices > 72) return; away = far > 22 && !!buf[name + '-far']; }
+    if (!ctx || ctx.state !== 'running') return; let far = 0, away = false;
+    if (at) { far = Math.hypot(at.x - ear.x, at.y - ear.y, at.z - ear.z); if (far > ref * 11) return; /* too far to be heard */ if (voices > 48 && far > ref * 2) return; if (voices > 72) return; away = far > 22 && !!buf[name + '-far']; }
     const list = buf[away ? name + '-far' : name]; if (!list) return;
     let i = Math.floor(Math.random() * list.length); if (list.length > 1 && i === last[name]) i = (i + 1) % list.length; last[name] = i;
     const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = list[i]; s.playbackRate.value = rate * (1 + (Math.random() - 0.5) * 2 * vary); g.gain.value = gain; s.connect(g); let out = g;
     if (at) { if (far > 9) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.2; f.frequency.value = away ? Math.max(3000, 20000 * Math.exp(-(far - 22) / 45)) : Math.max(1100, 17000 * Math.exp(-(far - 9) / 26)); out = out.connect(f); } const p = ctx.createPanner(); p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = ref; p.rolloffFactor = 1.25; p.positionX.value = at.x; p.positionY.value = at.y; p.positionZ.value = at.z; out = out.connect(p); }
     out.connect(master); voices++; s.onended = () => { voices--; out.disconnect(); }; s.start(far > 9 ? ctx.currentTime + Math.min(0.13, far / 343) : 0);
   },
-  listen(p, f) { if (!ctx || ctx.state !== 'running') return; const l = ctx.listener; if (l.positionX) { l.positionX.value = p.x; l.positionY.value = p.y; l.positionZ.value = p.z; l.forwardX.value = f.x; l.forwardY.value = f.y; l.forwardZ.value = f.z; } else { l.setPosition(p.x, p.y, p.z); l.setOrientation(f.x, f.y, f.z, 0, 1, 0); } },
+  listen(p, f) { ear.x = p.x; ear.y = p.y; ear.z = p.z; if (!ctx || ctx.state !== 'running') return; const l = ctx.listener; if (l.positionX) { l.positionX.value = p.x; l.positionY.value = p.y; l.positionZ.value = p.z; l.forwardX.value = f.x; l.forwardY.value = f.y; l.forwardZ.value = f.z; } else { l.setPosition(p.x, p.y, p.z); l.setOrientation(f.x, f.y, f.z, 0, 1, 0); } },
   get state() { return { ctx: ctx?.state, made, names: Object.fromEntries(Object.entries(buf).map(([k, v]) => [k, v.length])), voices, place }; },
 };

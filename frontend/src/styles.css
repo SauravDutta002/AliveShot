@@ -24,7 +24,7 @@ nav { display: flex; gap: 20px; } nav button { background: none; border: 0; padd
 
 .keys { display: grid; gap: 7px; } .keys div { display: grid; grid-template-columns: 120px 1fr; } .keys dt { font-weight: 700; } .keys dd { color: var(--dim); }
 .settings { display: grid; gap: 14px; } .row { display: grid; grid-template-columns: 145px 1fr 48px; gap: 12px; align-items: center; } .row output { text-align: right; } .row input[type=range] { accent-color: var(--ember); width: 100%; } .row input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--ember); }
-.seg { display: flex; grid-column: 2 / 4; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; } .seg button { flex: 1; border: 0; background: none; padding: 7px; } .seg button[aria-pressed=true] { background: var(--bone); color: var(--ink); font-weight: 700; }
+.seg { display: flex; grid-column: 2 / 4; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; } .seg button { flex: 1; border: 0; background: none; padding: 7px; } .seg button[aria-pressed=true] { background: var(--bone); color: var(--ink); font-weight: 700; } .foes button { flex: 1 1 auto; white-space: nowrap; } .foes i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, .45); }
 
 .lobby { position: fixed; inset: 0; overflow: auto; padding: 28px clamp(20px, 5vw, 80px); display: grid; align-content: safe center; gap: 22px; background: rgba(14, 16, 19, .55); }
 .lobby > * { width: 100%; max-width: 1180px; margin-inline: auto; } .lobby header { display: flex; justify-content: space-between; align-items: end; gap: 20px; flex-wrap: wrap; }
@@ -226,3 +226,9 @@ html, body { overscroll-behavior: none; -webkit-touch-callout: none; -webkit-tap
 .mobile .talkers { left: calc(max(10px, env(safe-area-inset-left)) + 150px); top: 58px; bottom: auto; font-size: 15px; } .people { display: grid; gap: 8px; } .people .btn { width: 100%; } .people li { display: flex; align-items: center; justify-content: space-between; padding: 2px 0; border-top: 1px solid var(--line); }
 @media (max-width: 760px) { .touch .sys { gap: 5px; } .touch .sys .tb { width: 40px; height: 40px; } .mobile .top { scale: .58; left: 49%; } }
 svg.mouth { min-width: 0; min-height: 0; width: 17px; height: 17px; align-self: center; color: #5fe39a; }
+
+/* ---- ping and ammo choice ---- */
+.ping { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px; border-radius: 4px; background: rgba(14, 16, 19, .72); font-weight: 500; font-size: 18px; white-space: nowrap; } .ping i { width: 11px; height: 11px; border-radius: 50%; background: #9aa3ab; } .ping.good i { background: #5fe39a; } .ping.mid i { background: var(--amber); } .ping.bad i { background: #ff5a3c; }
+.menu header .ping { margin-right: auto; } .rules h2 { display: flex; align-items: center; justify-content: space-between; } .rules .ping { min-height: 0; padding: 0; background: none; font-size: 16px; }
+.who { display: flex; gap: 10px; } .who .field:first-child { flex: 1; min-width: 0; } .who input { width: 100%; } .who .field:nth-child(2) { width: 116px; } .who select { width: 100%; height: 100%; min-height: 46px; padding: 8px; font-weight: 600; }
+@media (max-height: 500px) { .who .field { gap: 8px; } .who .field:nth-child(2) { width: auto; } .who select { min-height: 0; } .menu header .ping { min-height: 40px; padding: 6px 10px; font-size: 16px; } }

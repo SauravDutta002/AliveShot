@@ -68,12 +68,12 @@ function Vitals() {
   );
 }
 function Ammo() {
-  const w = useStore(s => s.w), mag = useStore(s => s.mag), res = useStore(s => s.res), nades = useStore(s => s.nades), rel = useStore(s => s.reloading), icons = useStore(s => s.icons), W = WEAPONS[w], spot = useSpot('ammo');
+  const w = useStore(s => s.w), mag = useStore(s => s.mag), res = useStore(s => s.res), nades = useStore(s => s.nades), rel = useStore(s => s.reloading), icons = useStore(s => s.icons), W = WEAPONS[w], spot = useSpot('ammo'), endless = useStore(s => s.lobby?.opt.ammo || 0);
   return (
     <div className="ammo" style={spot}>
       <ul key={w}>{WEAPONS.map((x, i) => <li key={x.id} className={i === w ? 'on' : ''}><kbd>{i + 1}</kbd>{icons && <img src={icons[i]} alt={x.name} />}</li>)}</ul>
       <div className="held">{icons && <img src={icons[w]} alt="" />}<span className={nades ? 'nade' : 'nade none'}>{icons && <img src={icons[GRENADE]} alt="Grenades" />}<b>{nades}</b><kbd>G</kbd></span></div>
-      <div className={'count' + (mag <= W.mag * 0.25 ? ' low' : '')}><b>{mag}</b><span>{res}</span></div>
+      <div className={'count' + (endless < 2 && mag <= W.mag * 0.25 ? ' low' : '')}>{endless > 1 ? <b aria-label="Endless bullets">∞</b> : <><b>{mag}</b><span>{endless ? '∞' : res}</span></>}</div>
       <p>{W.name}</p><div className="reload">{rel > 0 && <i key={w + '-' + rel + '-' + mag} style={{ animationDuration: rel + 's' }} />}</div>
     </div>
   );
@@ -85,13 +85,13 @@ function Dead() {
   return <div className="dead"><p>{d.by ? <>Taken out by <b className={'c' + d.team}>{d.by}</b></> : 'You blew yourself up'}</p>{d.by && WEAPONS[d.w] && <img src={gunPicture(d.w, d.sk)} alt="" />}{d.by && <small>{WEAPONS[d.w]?.name || 'Grenade'}{d.head ? ', headshot' : ''}. They have {d.hp} health left.</small>}<div className="respawn"><i style={{ width: (1 - left / RULES.respawn) * 100 + '%' }} /></div><small>Back in {Math.ceil(left)}</small></div>;
 }
 function Pause({ game }) {
-  const [tab, setTab] = useState('set'), code = useStore(s => s.lobby?.code), hostMe = useStore(s => s.lobby?.host === s.me), touch = useStore(s => s.touch), toast = useStore(s => s.toast);
+  const [tab, setTab] = useState('set'), code = useStore(s => s.lobby?.code), hostMe = useStore(s => s.lobby?.host === s.me), touch = useStore(s => s.touch), toast = useStore(s => s.toast), solo = useStore(s => s.solo);
   return (
     <div className="pause"><div className="panel">
       <button className="btn main" autoFocus onClick={() => game.lock()}>{touch ? 'Resume' : 'Click to play'}</button>
       <button className="btn" onClick={() => set({ guns: true })}><FaGun aria-hidden="true" /> Guns and skins</button><SwitchTeam />{toast && <p className="wait" role="status">{toast.text}</p>}
-      <button className="btn leave" onClick={() => game.leave()}><FaRightFromBracket aria-hidden="true" /> Leave match</button>{hostMe && <p className="note">If you leave, someone else becomes host.</p>}
-      <People /><Invite code={code || ''} />
+      <button className="btn leave" onClick={() => game.leave()}><FaRightFromBracket aria-hidden="true" /> Leave match</button>{hostMe && !solo && <p className="note">If you leave, someone else becomes host.</p>}
+      {!solo && <><People /><Invite code={code || ''} /></>}
       <nav>{[['set', 'Settings'], ['keys', 'Controls']].map(([k, l]) => <button key={k} aria-expanded={tab === k} onClick={() => setTab(k)}>{l}</button>)}</nav>
       {tab === 'set' ? <Settings game={game} /> : <Controls />}
     </div></div>

@@ -21,14 +21,14 @@ const gathered = pc => (pc.iceGatheringState === 'complete' ? null : Promise.rac
 function drop(id) { const p = peers.get(id); if (!p) return; peers.delete(id); p.pc?.close(); if (p.audio) p.audio.srcObject = null; if (p.relay) net.send({ t: 'need', id, on: false }); }
 function detour(id, p, on) { if (p.relay === on) return; p.relay = on; net.send({ t: 'need', id, on }); }
 function connect(id, p) {
-  p.pc?.close(); p.born = performance.now(); p.tries++; const pc = p.pc = new RTCPeerConnection({ iceServers: ICE });
+  p.pc?.close(); p.tries++; const pc = p.pc = new RTCPeerConnection({ iceServers: ICE }); p.born = performance.now(); // counted from here, because making one can be slow
   pc.ontrack = e => { const a = p.audio ??= new Audio(); a.srcObject = e.streams[0] || new MediaStream([e.track]); a.volume = volume(id); a.play().catch(() => addEventListener('pointerdown', () => a.play().catch(() => {}), { once: true })); };
   pc.onconnectionstatechange = () => { if (p.pc !== pc) return; if (pc.connectionState === 'connected') { p.tries = 0; detour(id, p, false); } else if (pc.connectionState === 'failed') p.born = -1e9; };
   return pc;
 }
 const post = (id, d) => net.send({ t: 'rtc', to: id, d: JSON.stringify(d) });
 async function offer(id, p) {
-  const pc = connect(id, p); try { p.send = pc.addTransceiver('audio', { direction: 'sendrecv' }).sender; await p.send.replaceTrack(track()); await pc.setLocalDescription(await pc.createOffer()); await gathered(pc); if (p.pc === pc) post(id, pc.localDescription); } catch (e) { console.warn('voice', e.message); }
+  const pc = connect(id, p); try { p.send = pc.addTransceiver('audio', { direction: 'sendrecv' }).sender; await p.send.replaceTrack(track()); await pc.setLocalDescription(await pc.createOffer()); await gathered(pc); if (p.pc === pc) { post(id, pc.localDescription); p.born = performance.now(); } } catch (e) { console.warn('voice', e.message); }
 }
 /** Connects to whoever should be heard, retries what broke, and shows who is talking. */
 function look() {
@@ -39,7 +39,7 @@ function look() {
     let p = peers.get(q.id); if (!p) peers.set(q.id, p = { tries: 0, born: -1e9, relay: false, last: 0 });
     const ok = p.pc?.connectionState === 'connected';
     if (!ok && window.RTCPeerConnection && S.me < q.id && now - p.born > WAIT && p.tries < 4) offer(q.id, p);
-    if (!ok) { p.since ??= now; if (now - p.since > (window.RTCPeerConnection ? 4000 : 300)) detour(q.id, p, true); } else p.since = undefined;
+    if (!ok && q.v > 1) detour(q.id, p, true); // until the direct way is open the server carries the voice, so first words are not lost
     if (p.audio) p.audio.volume = volume(q.id);
     // browsers keep repeating the last loudness after the sound has stopped, so check that new sound is arriving
     const src = ok ? p.pc.getReceivers()[0]?.getSynchronizationSources?.()[0] : null; if (src && src.rtpTimestamp !== p.rtp) { p.rtp = src.rtpTimestamp; p.fresh = now; }
@@ -84,13 +84,13 @@ export const voice = {
     try {
       const s = JSON.parse(d);
       if (s.type === 'offer' && get().me > from) { const pc = connect(from, p); await pc.setRemoteDescription(s); const t = pc.getTransceivers()[0]; t.direction = 'sendrecv'; p.send = t.sender; await p.send.replaceTrack(track()); await pc.setLocalDescription(await pc.createAnswer()); await gathered(pc); if (p.pc === pc) post(from, pc.localDescription); }
-      else if (s.type === 'answer' && p.pc?.signalingState === 'have-local-offer') await p.pc.setRemoteDescription(s);
+      else if (s.type === 'answer' && p.pc?.signalingState === 'have-local-offer') { p.born = performance.now(); await p.pc.setRemoteDescription(s); }
     } catch (e) { console.warn('voice', e.message); }
   },
   /** How many players hear us through the server. */
   detours(n) { listeners = n; feed(); },
   packet(buf) {
-    const id = new DataView(buf).getUint32(0), p = peers.get(id), vol = volume(id); if (!p?.relay || !vol) return; const c = context(), d = new Uint8Array(buf, 4), b = c.createBuffer(1, d.length, 8000), ch = b.getChannelData(0); let e = 0; for (let i = 0; i < d.length; i++) { ch[i] = OPEN[d[i]]; e += ch[i] * ch[i]; }
+    const id = new DataView(buf).getUint32(0), p = peers.get(id), vol = volume(id); if (!p?.relay || !vol || p.pc?.connectionState === 'connected') return; const c = context(), d = new Uint8Array(buf, 4), b = c.createBuffer(1, d.length, 8000), ch = b.getChannelData(0); let e = 0; for (let i = 0; i < d.length; i++) { ch[i] = OPEN[d[i]]; e += ch[i] * ch[i]; }
     if (Math.sqrt(e / d.length) > 0.01) p.last = performance.now(); const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; g.gain.value = vol; s.connect(g).connect(c.destination); if (!(p.next > c.currentTime + 0.005) || p.next > c.currentTime + 0.6) p.next = c.currentTime + 0.12; s.start(p.next); p.next += b.duration;
   },
   close() { for (const id of [...peers.keys()]) drop(id); closeMic(); holding = false; listeners = 0; clearInterval(timer); timer = null; set({ mic: 'off', held: false, talking: {}, muted: [] }); },

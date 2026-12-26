@@ -29,6 +29,8 @@ Open http://localhost:5173. Friends on the same Wi-Fi can use the invite link sh
 Rooms hold real players only, up to 12. Teams can be any split, such as 1 v 3, as long as each side has someone.
 Players pick a side in the lobby, and can switch during a match from the pause menu or after it on the results screen.
 "Play against bots" on the menu is separate, for practice: choose 1 v 1 up to 6 v 6 and how good the bots are.
+These matches run on the player's own device, so they have no ping and start even while the server is asleep.
+They show in the admin panel but do not count for accounts, because the server cannot check what happened in them.
 
 ## Maps
 
@@ -52,6 +54,10 @@ paint it in `RECIPE` and `LOOK` in `frontend/src/game/skins.js`, then remake the
 
 Gunshots are mixed from [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library)
 by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney, which is in the public domain (CC0).
+
+## Ammo
+
+The host picks it when making a room, or in the lobby: *Normal*, *Infinite* (guns reload but never run out) or *No reload*.
 
 ## Voice chat
 
@@ -84,9 +90,22 @@ If you change `VITE_SERVER_URL` later, redeploy, because it is read at build tim
 Good to know:
 
 - Render's free servers sleep when idle, so the first visit can take up to a minute. The menu says so and keeps retrying.
-- Pick the Render region closest to your players. It is the biggest factor in ping.
+- The server's region decides the ping. `render.yaml` asks for Singapore, the closest one to India.
 - Rooms live in memory: run one instance, and expect a redeploy to end running matches.
 - To accept players only from your site, set `ALLOWED_ORIGINS` on Render to your Vercel address.
+
+### Moving the server to another region
+
+Render cannot move a server, so make a second one and switch over:
+
+1. Render: New > Web Service, pick the repo. Region: the one closest to your players. Root Directory: `backend`.
+   Build Command: `npm ci`. Start Command: `npm start`. Instance type: Free.
+2. Copy every value from the old server's Environment page to the new one.
+3. Open the new address with `/health` at the end. It should say `"ok":true`.
+4. Vercel: Settings > Environment Variables, set `VITE_SERVER_URL` to the new address, then redeploy.
+5. When the game works, delete the old server. Free servers share 750 hours a month.
+
+The menu shows the ping, so you can compare before and after.
 
 ## Accounts, Google login and the admin panel
 
@@ -118,10 +137,12 @@ and `node tools/smoke-cheat.js` (speed, flying, fire rate and room code guessing
 | Gun damage, fire rate, recoil, match rules | `backend/shared/config.js` |
 | Maps | See "Maps" above |
 | Gun models and sights | `frontend/src/game/guns.js` |
-| Skins | See "Skins" below |
+| Skins | See "Skins" above |
 | Gunshots | `frontend/tools/gun-sounds.py` (makes `assets/guns.mp3`) |
+| How enemies stand out | `FOE` in `frontend/src/game/character.js` |
 | Other sounds | `frontend/src/game/synth.js` |
 | Bot behaviour | `backend/game/bots.js` |
+| Running bot matches on the device | `frontend/src/solo.js` |
 
-Edit shared code in `backend/shared` only. `npm run dev` and `npm run build` copy it to `frontend/src/shared`;
-commit both, because Vercel only sees the `frontend` folder.
+Edit the rules in `backend/shared` and the match code in `backend/game` only. `npm run dev` and `npm run build` copy them to
+`frontend/src/shared` and `frontend/src/match`; commit the copies too, because Vercel only sees the `frontend` folder.

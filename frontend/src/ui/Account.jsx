@@ -26,7 +26,7 @@ export default function Account() {
     const kd = user.deaths ? (user.kills / user.deaths).toFixed(2) : user.kills;
     return (
       <div className="account"><p>Logged in as <b>{user.name}</b></p>
-        <dl className="mine">{[['Kills', user.kills], ['Kills per death', kd], ['Matches', user.matches], ['Wins', user.wins]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+        <dl className="mine">{[['Kills', user.kills], ['Kills per death', kd], ['Matches', user.matches], ['Wins', user.wins]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><p>Only matches in rooms count, not the ones against bots.</p>
         {user.admin && <button className="btn main" onClick={() => set({ admin: true })}>Open admin panel</button>}
         <button className="btn" onClick={signOut}>Log out</button><button className="btn quiet" disabled={busy} onClick={others}>Log out my other devices</button>{(err || msg) && <p className={'status' + (err ? ' bad' : '')} role="status">{err || msg}</p>}</div>
     );
@@ -35,7 +35,7 @@ export default function Account() {
   const go = async e => { e.preventDefault(); setErr(''); setBusy(true); try { await signIn(make ? 'register' : 'login', { username: username.trim(), password }); } catch (x) { setErr(x.message); } setBusy(false); };
   return (
     <div className="account">
-      <p>An account saves your kills, wins and matches. You can also play without one.</p>
+      <p>An account saves your kills, wins and matches in rooms. You can also play without one.</p>
       {config.google && <GoogleButton clientId={config.google} onError={setErr} />}
       <form onSubmit={go}>
         <label className="field"><span>Username</span><input value={username} maxLength={14} autoComplete="username" autoCapitalize="none" spellCheck="false" required onChange={e => setU(e.target.value)} /></label>

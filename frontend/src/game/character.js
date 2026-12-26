@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildGun, gunMaterial } from './guns.js';
 import { F, TEAMS } from '../shared/config.js';
 import { skinBox, wear } from './skins.js';
+import { lazy } from './lazy.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), DOWN = V(0, -1, 0), UP = V(0, 1, 0);
 const PELVIS = 0, TORSO = 1, HEAD = 2, THIGH = [3, 6], SHIN = [4, 7], FOOT = [5, 8], ARM = [9, 11], FORE = [10, 12], BONES = 13;
@@ -18,7 +19,7 @@ function soft(w, h, d, r = Math.min(w, h, d) * 0.28) {
   for (const x of S) for (const y of S) for (const z of S) tri(id(x, y, z, 0), id(x, y, z, 1), id(x, y, z, 2));
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setIndex(ix); return g;
 }
-let kit = null;
+let kit = null; const DARK_SIDE = new THREE.MeshDepthMaterial(); // soldiers' own surface for the shadow map; sharing one with the rest of the map means preparing it again for every soldier
 function buildKit() {
   const team = t => {
     const parts = [], col = new THREE.Color(), BRIGHT = t ? 0x1f9fe0 : 0xff6a1e, VISOR = t ? 0x0a7dff : 0xff5208, CLOTH = t ? 0x5b6b7c : 0x8a7858, CLOTH2 = t ? 0x4a5868 : 0x75654a, VEST = t ? 0x323d49 : 0x4d4433, DARK = 0x26292d, BOOT = t ? 0x2d3238 : 0x4a3a28, GLOVE = 0x2b2e32, SKINT = 0xc89572;
@@ -48,11 +49,22 @@ function buildKit() {
       ball(FOOT[i], BOOT, 0.056, 0, 0.066, 0.028, 0.92, 1.05, 1.05); ball(FOOT[i], BOOT, 0.054, 0, 0.05, -0.06, 0.94, 0.85, 1.7); ball(FOOT[i], 0x1f2022, 0.05, 0, 0.04, -0.128, 0.98, 0.72, 0.95); box(FOOT[i], 0x17181a, 0.098, 0.026, 0.115, 0, 0.013, 0.02); box(FOOT[i], 0x17181a, 0.104, 0.022, 0.165, 0, 0.011, -0.095); for (let k = 0; k < 4; k++) box(FOOT[i], 0x17181a, 0.052, 0.007, 0.009, 0, 0.104 - k * 0.006, -0.028 - k * 0.021, 0.3);
       ball(ARM[i], CLOTH, 0.078, 0, -0.01, 0, 1, 1, 1, undefined, 10); tube(ARM[i], CLOTH, [[0.02, 0.05], [-0.04, 0.069], [-0.13, 0.064], [-0.2, 0.058], [-0.27, 0.051], [-0.295, 0.04]]); tube(ARM[i], CLOTH2, [[-0.205, 0.05], [-0.212, 0.0605], [-0.226, 0.0595], [-0.234, 0.05]]); box(ARM[i], BRIGHT, 0.05, 0.095, 0.11, s * 0.056, -0.055, 0, 0, 0, s * 0.08, { rough: 0.6 }); box(ARM[i], VEST, 0.075, 0.035, 0.13, s * 0.03, 0.05, 0, 0, 0, s * -0.35);
       ball(FORE[i], DARK, 0.0585, 0, 0, 0, 1, 1, 1, undefined, 14); tube(FORE[i], CLOTH2, [[-0.02, 0.05], [-0.036, 0.0565], [-0.09, 0.0535], [-0.2, 0.042], [-0.225, 0.036]]); tube(FORE[i], GLOVE, [[-0.185, 0.043], [-0.195, 0.046], [-0.235, 0.038]]); box(FORE[i], GLOVE, 0.078, 0.072, 0.048, 0, -0.262, 0.004); for (let k = 0; k < 4; k++) { const x = -0.029 + k * 0.0193; box(FORE[i], GLOVE, 0.0175, 0.038, 0.022, x, -0.312, -0.006, -0.35); box(FORE[i], GLOVE, 0.0165, 0.034, 0.02, x, -0.327, -0.03, -1.35); } box(FORE[i], GLOVE, 0.022, 0.05, 0.024, s * -0.044, -0.274, -0.02, -0.5, 0, s * 0.45); box(FORE[i], DARK, 0.06, 0.02, 0.012, 0, -0.283, 0.03); }
-    const g = mergeGeometries(parts.map(p => { if (!p.index) p.setIndex(Array.from({ length: p.attributes.position.count }, (_, i) => i)); return p; })); g.boundingSphere = new THREE.Sphere(V(0, 1, 0), 1.9); return g;
+    const g = mergeGeometries(parts.map(p => { if (!p.index) p.setIndex(Array.from({ length: p.attributes.position.count }, (_, i) => i)); return p; })); g.boundingSphere = new THREE.Sphere(V(0, 1, 0), 1.9);
+    // the line around enemies needs only the larger parts, because small gear does not change the shape
+    const big = parts.filter(p => { p.computeBoundingBox(); const s = p.boundingBox.getSize(V()).toArray().sort((a, b) => b - a); return s[0] > 0.12 && s[1] > 0.075 && s[2] > 0.03; }).map(p => { const c = p.clone(); c.deleteAttribute('color'); c.deleteAttribute('fin'); return c; }); g.shape = mergeGeometries(big); g.shape.boundingSphere = g.boundingSphere; return g;
   };
   kit = { teams: [team(0), team(1)], guns: buildGun.map(f => f(1)), mats: {} }; for (const g of kit.guns) { g.geometry.computeBoundingSphere(); g.box = skinBox(g.geometry); }
 }
 const RIM = [new THREE.Color(0.26, 0.09, 0.02), new THREE.Color(0.02, 0.13, 0.28)];
+/** How enemies stand out: a line around them in the player's colour, and a glow of the same colour at their edges. The line is as wide on the screen near as far, and walls hide it like they hide the enemy. */
+export const FOE = { on: true, color: { value: new THREE.Color() }, width: { value: 0.005 }, rim: new THREE.Color() };
+const LINE = new THREE.ShaderMaterial({ side: THREE.BackSide, toneMapped: false, uniforms: { color: FOE.color, width: FOE.width },
+  vertexShader: `uniform float width;\n#include <common>\n#include <skinning_pars_vertex>\nvoid main() {\n#include <beginnormal_vertex>\n#include <begin_vertex>\n#include <skinbase_vertex>\n#include <skinnormal_vertex>\n#include <skinning_vertex>
+    vec4 at = modelViewMatrix * vec4( transformed, 1. ); at.xyz += normalize( normalMatrix * objectNormal ) * -at.z * width; gl_Position = projectionMatrix * at;
+    vec4 back = projectionMatrix * vec4( at.xy, at.z - .25, 1. ); gl_Position.z = back.z / back.w * gl_Position.w; } // drawn a little behind the body, so only the outside of it shows`,
+  fragmentShader: 'uniform vec3 color; void main() { gl_FragColor = vec4( color, 1. );\n#include <colorspace_fragment>\n}' });
+/** color: any CSS colour, or an empty text for only the lighter clothes. */
+export function setFoe(color) { FOE.on = !!color; const c = FOE.color.value.set(color || '#ff2b2b'); FOE.rim.copy(c).multiplyScalar(0.9); }
 /** Light-weight guns, also used to draw weapon icons. */
 export const lowGuns = () => { if (!kit) buildKit(); return kit.guns; };
 
@@ -67,26 +79,28 @@ function limb(up, lo, a, t, l1, l2, px, py, pz) {
 export class Character {
   /** skins: this player's skin for every gun. shop: where to get them (see skins.js). */
   constructor(team, name, friendly, plain = false, skins = null, shop = null) {
-    if (!kit) buildKit(); this.team = team; this.root = new THREE.Group(); this.body = new THREE.Group(); this.root.add(this.body); this.shade = { value: V(1, 1, 1) };
+    if (!kit) buildKit(); this.team = team; this.root = lazy(new THREE.Group()); this.body = new THREE.Group(); this.root.add(this.body); this.shade = { value: V(1, 1, 1) }; this.rim = { value: RIM[team] }; this.lift = { value: 0 };
     const bones = this.bones = Array.from({ length: BONES }, () => new THREE.Bone()); for (const b of bones) this.body.add(b);
     this.skins = skins; this.shop = shop; this.plain = plain; this.mat = this.material(); this.gunMat = this.material(true); this.mesh = new THREE.SkinnedMesh(kit.teams[team], this.mat); this.mesh.boundingSphere = kit.teams[team].boundingSphere.clone(); this.mesh.boundingSphere.radius = 2.4; this.body.add(this.mesh); this.mesh.bind(new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), new THREE.Matrix4());
-    this.gun = new THREE.Mesh(kit.guns[0].geometry, this.gunMat); this.body.add(this.gun); for (const o of [this.mesh, this.gun]) o.castShadow = o.receiveShadow = true; [this.pelvis, this.torso, this.head] = bones;
+    this.gun = new THREE.Mesh(kit.guns[0].geometry, this.gunMat); this.body.add(this.gun); this.mesh.customDepthMaterial = DARK_SIDE; for (const o of [this.mesh, this.gun]) o.castShadow = o.receiveShadow = true; this.gun.castShadow = !plain; [this.pelvis, this.torso, this.head] = bones;
     this.legs = [0, 1].map(i => ({ s: i ? 1 : -1, up: bones[THIGH[i]], lo: bones[SHIN[i]], ft: bones[FOOT[i]] })); this.arms = [0, 1].map(i => ({ s: i ? 1 : -1, up: bones[ARM[i]], lo: bones[FORE[i]] }));
     this.phase = Math.random(); this.yaw0 = this.turning = this.hip = this.push = this.sp0 = this.air0 = this.land = 0; this.move = V(); this.crouch = 0; this.kick = 0; this.w = -1; this.rel = 0; this.dead = 0; this.air = 0; this.aim = 0; this.sp = 0; this.pitch = 0; this.flinch = 0; this.time = Math.random() * 9;
-    if (friendly) this.root.add(this.tag = nameTag(name, TEAMS[team].color));
+    if (friendly) this.root.add(this.tag = nameTag(name, TEAMS[team].color)); else { this.line = new THREE.SkinnedMesh(kit.teams[team].shape, LINE); this.line.boundingSphere = this.mesh.boundingSphere; this.body.add(this.line); this.line.bind(this.mesh.skeleton, this.mesh.bindMatrix); this.standOut(true); }
   }
-  material(skin) { return gunMaterial({ plain: this.plain, shade: this.shade, body: true, rim: RIM[this.team], skin: !!skin }); }
+  /** Enemies wear lighter clothes with a glowing edge and have a line around them; the same soldier behind the menu does not. */
+  standOut(on) { this.foe = on; this.line.visible = on && FOE.on; this.lift.value = on ? 1 : 0; this.rim.value = on && FOE.on ? FOE.rim : RIM[this.team]; }
+  material(skin) { return gunMaterial({ plain: this.plain, shade: this.shade, body: true, rim: this.rim, lift: this.lift, skin: !!skin }); }
   /** Simpler surfaces on the low quality level. */
-  setPlain(plain) { if (plain === this.plain) return; this.plain = plain; this.mat.dispose(); this.gunMat.dispose(); this.mesh.material = this.mat = this.material(); this.gun.material = this.gunMat = this.material(true); this.dress(); }
+  setPlain(plain) { if (plain === this.plain) return; this.plain = plain; this.gun.castShadow = !plain; this.mat.dispose(); this.gunMat.dispose(); this.mesh.material = this.mat = this.material(); this.gun.material = this.gunMat = this.material(true); this.dress(); }
   setSkins(l) { if (l && l.join() !== this.skins?.join()) { this.skins = l; this.dress(); } }
   /** Puts the right skin on the gun in hand; it appears as soon as it has been painted. */
   dress() {
     const w = this.w, m = this.gunMat, t = this.shop && w >= 0 ? this.shop.get(w, this.skins?.[w] || 0, kit.guns[w].box, 512) : null; this.worn = t; wear(m.skin, t?.painted ? t : null);
-    if (t && !t.painted) { (t.then ??= []).push(() => { if (this.worn === t && this.gunMat === m) wear(m.skin, t); }); this.shop.finish(); }
+    if (t && !t.painted) { (t.then ??= []).push(() => { if (this.worn === t && this.gunMat === m) wear(m.skin, t); }); this.shop.finish(true); }
   }
   hit() { this.flinch = 1; }
-  die(dir) { this.dead = 0.0001; this.fall = dir ? Math.atan2(dir[0], dir[1]) : 0; this.spin = (Math.random() - 0.5) * 1.2; if (this.tag) this.tag.visible = false; }
-  revive() { this.dead = 0; this.body.rotation.set(0, 0, 0); this.body.position.set(0, 0, 0); this.root.visible = true; if (this.tag) this.tag.visible = true; }
+  die(dir) { this.dead = 0.0001; this.fall = dir ? Math.atan2(dir[0], dir[1]) : 0; this.spin = (Math.random() - 0.5) * 1.2; if (this.tag) this.tag.visible = false; if (this.line) { this.line.visible = false; this.rim.value = RIM[this.team]; } }
+  revive() { this.dead = 0; this.body.rotation.set(0, 0, 0); this.body.position.set(0, 0, 0); this.root.visible = true; if (this.tag) this.tag.visible = true; if (this.line) this.standOut(this.foe); }
   /** s: { yaw, pitch, vx, vz, flags, w } */
   update(dt, s) {
     const k = r => Math.min(1, dt * r); this.time += dt;

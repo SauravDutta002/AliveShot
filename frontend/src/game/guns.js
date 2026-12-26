@@ -46,13 +46,13 @@ const CLOTHES = `
           else if( kd == 1. ) { float w = abs( fract( vP.y * 40. ) - .5 ); wr = smoothstep( .28, .44, w ) * .4; diffuseColor.rgb *= .93 + .2 * wr; }
         }`;
 /** Reads colour and finish from the vertices. detail: grain, wear and stipple for the first-person view. shade: uniform with the light around the player. body: soldiers, with glowing goggles and a thin bright outline. */
-export function gunMaterial({ detail = false, plain = false, shade, body = false, rim, skin = detail } = {}) {
+export function gunMaterial({ detail = false, plain = false, shade, body = false, rim, lift, skin = detail } = {}) {
   const m = plain ? new THREE.MeshLambertMaterial({ vertexColors: true }) : new THREE.MeshStandardMaterial({ vertexColors: true });
   m.customProgramCacheKey = () => `gun${+detail}${+plain}${+!!shade}${+body}${+skin}`; if (skin) m.skin = skinUniforms();
   m.onBeforeCompile = s => {
-    const swap = (k, list) => { for (const [a, b] of list) { if (!s[k].includes(a)) throw new Error('shader part missing: ' + a); s[k] = s[k].replace(a, b); } }; if (detail) s.uniforms.grainMap = { value: grainMap() }; if (shade) s.uniforms.shade = shade; if (body) s.uniforms.rim = { value: rim }; if (skin) Object.assign(s.uniforms, m.skin, { skinTime });
+    const swap = (k, list) => { for (const [a, b] of list) { if (!s[k].includes(a)) throw new Error('shader part missing: ' + a); s[k] = s[k].replace(a, b); } }; if (detail) s.uniforms.grainMap = { value: grainMap() }; if (shade) s.uniforms.shade = shade; if (body) { s.uniforms.rim = rim; s.uniforms.lift = lift; } if (skin) Object.assign(s.uniforms, m.skin, { skinTime });
     swap('vertexShader', [['#include <common>', '#include <common>\nattribute vec4 fin; varying vec4 vFin; varying vec3 vP, vO; varying float vPaint;'], ['#include <color_vertex>', 'vColor = vec4( color.rgb * color.rgb, 1.0 ); vFin = fin; vPaint = color.a;'], ['#include <begin_vertex>', '#include <begin_vertex>\nvP = position; vO = normal;']]);
-    swap('fragmentShader', [['#include <common>', `#include <common>\nvarying vec4 vFin; varying vec3 vP, vO; varying float vPaint; ${skin ? 'uniform sampler2D skinA, skinB; uniform vec4 skinBox, skinFx, skinTrim; uniform float skinTime;' : ''} ${detail ? 'uniform sampler2D grainMap;' : ''} ${detail || skin ? 'uniform mat3 normalMatrix;' : ''} ${shade ? 'uniform vec3 shade;' : ''} ${body ? 'uniform vec3 rim;' : ''}${body && !skin ? `
+    swap('fragmentShader', [['#include <common>', `#include <common>\nvarying vec4 vFin; varying vec3 vP, vO; varying float vPaint; ${skin ? 'uniform sampler2D skinA, skinB; uniform vec4 skinBox, skinFx, skinTrim; uniform float skinTime;' : ''} ${detail ? 'uniform sampler2D grainMap;' : ''} ${detail || skin ? 'uniform mat3 normalMatrix;' : ''} ${shade ? 'uniform vec3 shade;' : ''} ${body ? 'uniform vec3 rim; uniform float lift;' : ''}${body && !skin ? `
         float h3( vec3 p ) { p = fract( p * .3183099 + .1 ); p *= 17.; return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) ); }
         float n3( vec3 x ) { vec3 i = floor( x ), f = fract( x ); f = f * f * ( 3. - 2. * f ); return mix( mix( mix( h3( i ), h3( i + vec3( 1., 0., 0. ) ), f.x ), mix( h3( i + vec3( 0., 1., 0. ) ), h3( i + vec3( 1., 1., 0. ) ), f.x ), f.y ), mix( mix( h3( i + vec3( 0., 0., 1. ) ), h3( i + vec3( 1., 0., 1. ) ), f.x ), mix( h3( i + vec3( 0., 1., 1. ) ), h3( i + vec3( 1. ) ), f.x ), f.y ), f.z ); }` : ''}`],
       ['#include <color_fragment>', `#include <color_fragment>\nfloat fM = vFin.x, fR = vFin.y;${detail ? `
@@ -63,7 +63,7 @@ export function gunMaterial({ detail = false, plain = false, shade, body = false
         if( kind == 3. ) { float b = texture2D( grainMap, gu * vec2( 1.2, 60. ) ).g; fR += ( b - .5 ) * .16; diffuseColor.rgb *= .92 + .16 * b; }
         if( kind == 4. ) { float b = texture2D( grainMap, vec2( gu.x * 2.2 + g1.r * .4, gu.y * 26. ) ).r; diffuseColor.rgb *= .5 + 1.05 * b; fR += .2 * ( .5 - b ); }
         if( kind == 5. ) { vec2 w = gu * 900.; diffuseColor.rgb *= .84 + .16 * sin( w.x ) * sin( w.y ); }
-        float worn = vFin.w * smoothstep( .05, .2, 1. - max( an.x, max( an.y, an.z ) ) ) * smoothstep( .4, .62, g1.r + g2.g * .25 ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( .5, .51, .52 ), worn * .75 ); fM = mix( fM, 1., worn ); fR = mix( fR, .34, worn );` : ''}${skin ? SKIN(detail) : ''}${body && !skin ? CLOTHES : ''}`],
+        float worn = vFin.w * smoothstep( .05, .2, 1. - max( an.x, max( an.y, an.z ) ) ) * smoothstep( .4, .62, g1.r + g2.g * .25 ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( .5, .51, .52 ), worn * .75 ); fM = mix( fM, 1., worn ); fR = mix( fR, .34, worn );` : ''}${skin ? SKIN(detail) : ''}${body && !skin ? CLOTHES + '\ndiffuseColor.rgb = mix( diffuseColor.rgb, pow( diffuseColor.rgb, vec3( .72 ) ), lift );' : ''}`],
       ...(plain ? [] : [['#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( fR, .06, 1. );'], ['#include <metalnessmap_fragment>', 'float metalnessFactor = fM;']]),
       ...(detail ? [['#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize( normal + normalMatrix * ( gT * bump.x + gB * bump.y ) );']] : []),
       ...(body && !skin && !plain ? [['#include <clearcoat_normal_fragment_begin>', `#include <clearcoat_normal_fragment_begin>
@@ -72,7 +72,7 @@ export function gunMaterial({ detail = false, plain = false, shade, body = false
       ...(skin ? [['#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         if( sS > 0. ) { float nv = 1. - abs( dot( normal, normalize( vViewPosition ) ) ); vec3 ir = .5 + .5 * cos( 6.2832 * ( vec3( 0., .33, .67 ) + nv * 1.1 - vP.z * 1.4 + .32 ) ); float lm = dot( diffuseColor.rgb, vec3( .3, .55, .15 ) ); diffuseColor.rgb = mix( diffuseColor.rgb, ir * ( lm * 1.7 + .02 ), sS * smoothstep( .0, .7, nv + .12 ) ); }
         totalEmissiveRadiance += sG;`]] : []),
-      ...(body ? [['#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vFin.w * 1.7 + rim * pow( 1. - max( 0., dot( normal, normalize( vViewPosition ) ) ), 3. );']] : []),
+      ...(body ? [['#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vFin.w * 1.7 + diffuseColor.rgb * lift * .22 + rim * pow( 1. - max( 0., dot( normal, normalize( vViewPosition ) ) ), 3. );']] : []),
       ...(shade ? [['#include <lights_fragment_maps>', `#include <lights_fragment_maps>\nirradiance *= shade;${plain ? '' : ' radiance *= shade;'}`]] : []),
     ]);
   };

@@ -10,6 +10,9 @@ export const TONE = `
     float p=max(c.r,max(c.g,c.b)); const float a=.68; if(p>a){ float d=1.-a, q=1.-d*d/(p+d-a); c=mix(c*q/p,vec3(q),1.-1./(.22*(p-q)+1.)); } return c; }`;
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', TONE + 'vec3 CustomToneMapping( vec3 color ) { return tone( color * toneMappingExposure ); }');
 
+// The flash of a shot is a light that is off nearly all the time: skip its share of the work for every pixel it does not reach.
+{ const k = 'lights_fragment_begin', a = 'RE_Direct( directLight,', s = THREE.ShaderChunk[k], i = s.indexOf(a); if (i > 0 && s.lastIndexOf('NUM_POINT_LIGHTS', i) > 0) THREE.ShaderChunk[k] = s.slice(0, i) + 'if ( directLight.visible ) ' + s.slice(i); }
+
 const swap = (s, list) => { for (const [a, b] of list) { if (!s.includes(a)) throw new Error('shader part missing: ' + a); s = s.replace(a, b); } return s; };
 const COLOR = ['#include <color_vertex>', 'vColor = vec4( color.rgb * color.rgb, 1.0 );']; // colours are stored as square roots for precision in the darks
 const LIGHT = { // o is how much open sky a spot can see

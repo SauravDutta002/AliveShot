@@ -74,8 +74,9 @@ export const OPTIONS = {
   limit: [0, 25, 50, 75, 100],
   size: [0, 1, 2, 3, 4, 5, 6],
   skill: [0, 1, 2],
+  ammo: [0, 1, 2], // 0 normal, 1 never runs out but guns still reload, 2 no reloading at all
 };
-export const DEFAULTS = { map: 0, minutes: 5, limit: 50, size: 4, skill: 1 };
+export const DEFAULTS = { map: 0, minutes: 5, limit: 50, size: 4, skill: 1, ammo: 0 };
 
 // flag bits in player state
 export const F = { crouch: 1, sprint: 2, ads: 4, air: 8, slide: 16, reload: 32, protect: 64 };

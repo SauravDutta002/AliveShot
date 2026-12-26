@@ -5,6 +5,7 @@ services:
     runtime: node
     rootDir: backend
     plan: free
+    region: singapore # closest to India; it cannot be changed later, see "Moving the server" in README.md
     buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /health

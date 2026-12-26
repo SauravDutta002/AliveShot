@@ -11,7 +11,7 @@ import { TONE } from './world/materials.js';
 import { buildWorld, loadLight } from './world/build.js';
 import { moveBody, overlap, rayPlayer } from '../shared/physics.js';
 import { ViewModel } from './viewmodel.js';
-import { Character, lowGuns } from './character.js';
+import { Character, lowGuns, setFoe, FOE } from './character.js';
 import { Effects } from './fx.js';
 import { SkinShop, skinTime, wear } from './skins.js';
 import { audio } from './audio.js';
@@ -39,10 +39,10 @@ const Final = {
 export class Game {
   constructor(canvas) {
     this.canvas = canvas; this.ui = {}; // ui: DOM nodes the HUD registers for per-frame writes
-    const R = this.r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.toneMapping = THREE.CustomToneMapping; R.debug.checkShaderErrors = import.meta.env.DEV;
+    const R = this.r = new THREE.WebGLRenderer({ canvas, antialias: get().touch || get().settings.quality !== 'low', /* smooth edges cost a weak computer a lot, and next to nothing on a phone */ powerPreference: 'high-performance' }); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.toneMapping = THREE.CustomToneMapping; R.debug.checkShaderErrors = import.meta.env.DEV;
     this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(70, 1, 0.06, 900); const T = this.T = makeTextures(); this.worlds = new Map(); this.world = null; this.shop = new SkinShop(R); this.vm = new ViewModel(null, T.flash); this.fx = new Effects(this.scene, T);
     this.remotes = new Map(); this.keys = new Set(); this.me = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grounded: true }; this.yaw = this.pitch = 0; this.rec = [0, 0]; this.w = 0; this.last = 0; this.ammo = WEAPONS.map(w => ({ mag: w.mag, res: w.reserve })); this.nades = 2; this.nextShot = 0; this.h = MOVE.stand; this.stepY = 0; this.slideT = 0; this.bloom = 0; this.hurt = 0; this.time = 0; this.sendAt = 0; this.orbit = 0.6; this.stepDist = 0; this.scale = 1; this.slow = 0;  this.fov = 70; this.uid = 0; this.stick = [0, 0]; this.stickRun = false; this.target = null;
-    this.zoomI = 0; this.breath = BREATH; this.steady = 1; this.aimOff = [0, 0]; this.lag = [0, 0]; this.late = 55; this.delay = 100; this.e0 = V(); this.d0 = V();
+    this.hits = []; this.view = new THREE.Frustum(); this.vp = new THREE.Matrix4(); this.ball = new THREE.Sphere(); this.zoomI = 0; this.breath = BREATH; this.steady = 1; this.aimOff = [0, 0]; this.lag = [0, 0]; this.late = 55; this.delay = 100; this.e0 = V(); this.d0 = V();
     this.applySettings(); this.events(); this.icons(); net.on = m => this.msg(m); net.sound = b => voice.packet(b); net.early.splice(0).forEach(m => this.msg(m));
     this.prev = performance.now(); this.frame = this.frame.bind(this); this.raf = requestAnimationFrame(this.frame); set({ ready: true });
   }
@@ -63,14 +63,14 @@ export class Game {
     } else if (this.world) this.scene.remove(this.world.root);
     const { look } = w; this.scene.add(w.root); this.scene.background = look.background; this.scene.backgroundIntensity = look.backgroundIntensity; this.scene.environment = look.env; this.scene.environmentIntensity = look.envIntensity; this.scene.fog = look.fog; this.r.toneMappingExposure = look.exposure;
     this.vm.light(look, w.sun); w.setFull(this.Q.full); w.setShadow(this.Q.shadow); w.picks.forEach((p, k) => { p.visible = this.picksOn[k]; }); this.fx.clearHoles();
-    await this.warm(w); if (stale()) return; this.world = w; this.slow = 0; this.settle = true; this.bench(); this.stage(i); set({ loading: null }); audio.prepare();
+    await this.warm(w); if (stale()) return; this.world = w; this.slow = 0; this.settle = true; this.bench(); this.stage(i); set({ loading: null }); audio.prepare(); setTimeout(() => !this.gone && this.shop.prepare(), 1200);
   }
   syncMap() { const i = this.mapNow(); if (i !== this.mapId) this.showMap(i); }
   get playing() { return get().phase === 'play'; }
 
   // ---- renderer ----
   applySettings() {
-    const s0 = get(), s = s0.settings; audio.volume(s.vol); this.syncMap(); if (s.quality === this.q) return; this.q = s.quality; this.setQuality(s.quality === 'auto' ? (s0.touch ? 'low' : 'medium') : s.quality); }
+    const s0 = get(), s = s0.settings; audio.volume(s.vol); if (s.foe !== this.foeColor) { setFoe(this.foeColor = s.foe); for (const r of this.remotes.values()) if (r.c.foe && r.alive) r.c.standOut(true); } this.syncMap(); if (s.quality === this.q) return; this.q = s.quality; this.setQuality(s.quality === 'auto' ? (s0.touch ? 'low' : 'medium') : s.quality); }
   setQuality(name) {
     this.byTest = false;
     const q = this.Q = QUALITY[name] || QUALITY.medium; this.tier = name; this.scale = 1; this.slow = 0; this.world?.setFull(q.full); this.world?.setShadow(q.shadow); for (const r of this.remotes.values()) r.c.setPlain(!q.full); this.composer?.dispose(); this.composer = null;
@@ -92,11 +92,11 @@ export class Game {
     for (let i = 0; i < WEAPONS.length; i++) if (!vm.guns[i]) { vm.gun(i); await pause(); if (stale()) return; }
     this.dress(); await Promise.all([w.ready(), this.shop.finish()]); if (stale()) return;
     // these two are kept for good: as long as something uses a shader, it stays ready
-    const old = this.men, men = this.men = [0, 1].map(t => { const c = new Character(t, 'x', true, !this.Q.full, [2, 0, 5, 0, 1, 0], this.shop); c.root.position.set(t * 2, 0, -4); c.update(0.02, { yaw: 0, pitch: 0, vx: 0, vz: 0, flags: 0, w: t ? 2 : 4 }); extra.add(c.root); return c; }); extra.add(this.fx.nadeModel.clone());
+    const old = this.men, men = this.men = [0, 1].map(t => { const c = new Character(t, 'x', !t, !this.Q.full, [2, 0, 5, 0, 1, 0], this.shop); c.root.position.set(t * 2, 0, -4); c.update(0.02, { yaw: 0, pitch: 0, vx: 0, vz: 0, flags: 0, w: t ? 2 : 4 }); extra.add(c.root); return c; }); extra.add(this.fx.nadeModel.clone());
     // the driver builds all shaders in parallel while we wait
     try { R.setRenderTarget(this.composer ? this.composer.renderTarget1 : null); const jobs = [R.compileAsync(this.scene, this.cam), R.compileAsync(extra, this.cam, this.scene), R.compileAsync(vm.scene, vm.camera)]; R.setRenderTarget(null); await Promise.race([Promise.all(jobs), pause(6000)]); } catch (e) { console.warn(e); }
     if (!stale()) { // drawing it all once uploads the rest; the next picture replaces this one before anybody sees it
-      const at = this.cam.position.clone(), show = on => { vm.guns.forEach((g, i) => { g.visible = on || i === vm.w; }); vm.flash.visible = vm.nade.visible = on; this.fx.fl.forEach(f => { f.s.visible = on; }); this.fx.tr[0].m.visible = on; };
+      const at = this.cam.position.clone(), show = on => { vm.guns.forEach((g, i) => { g.visible = on || i === vm.w; }); vm.flash.visible = vm.nade.visible = on; this.fx.fl.forEach(f => { f.s.visible = on; }); this.fx.tr[0].m.visible = this.fx.spark.m.visible = this.fx.smoke.m.visible = on; };
       this.scene.add(extra); show(true); this.cam.position.set(0, 1.6, 0); this.draw(true); show(false); this.scene.remove(extra); this.cam.position.copy(at);
     }
     old?.forEach(c => c.dispose());
@@ -128,15 +128,16 @@ export class Game {
   newSkins() { this.dress(); if (get().phase !== 'menu') net.send({ t: 'skin', v: get().settings.skins }); }
   /** Puts the two soldiers in place behind the menu. */
   stage(i) {
-    const [x, , z, yaw] = HERO[i], fx = -Math.sin(yaw), fz = -Math.cos(yaw); this.men.forEach((c, t) => { const d = t ? 5.1 : 3.7, s = t ? 2.75 : 0.95; c.root.position.set(x + fx * d - fz * s, 0, z + fz * d + fx * s); c.pose = { yaw: yaw + Math.PI + (t ? -0.3 : 0.32), pitch: 0, vx: 0, vz: 0, flags: t ? 0 : F.ads, w: t ? 2 : 4 }; if (c.tag) c.tag.visible = false; this.scene.add(c.root); this.showMen = null; for (let k = 0; k < 30; k++) c.update(0.03, c.pose); });
+    const [x, , z, yaw] = HERO[i], fx = -Math.sin(yaw), fz = -Math.cos(yaw); this.men.forEach((c, t) => { const d = t ? 5.1 : 3.7, s = t ? 2.75 : 0.95; c.root.position.set(x + fx * d - fz * s, 0, z + fz * d + fx * s); c.pose = { yaw: yaw + Math.PI + (t ? -0.3 : 0.32), pitch: 0, vx: 0, vz: 0, flags: t ? 0 : F.ads, w: t ? 2 : 4 }; if (c.tag) c.tag.visible = false; else c.standOut(false); this.scene.add(c.root); this.showMen = null; for (let k = 0; k < 30; k++) c.update(0.03, c.pose); });
   }
   /** On Auto, times a few pictures while the loading screen is still up, so a slow computer starts on the lighter look instead of changing in the middle of a fight. */
   bench() {
     if (this.q !== 'auto' || this.tier !== 'medium' || this.tested > 1) return; this.tested = (this.tested || 0) + 1;
-    const gl = this.r.getContext(), px = new Uint8Array(4), all = [], t0 = performance.now(); this.cam.position.set(20, 9, 14); this.cam.lookAt(0, 1, 0);
-    while (all.length < 12 && performance.now() - t0 < 1300) { const t = performance.now(); this.draw(true); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); all.push(performance.now() - t); }
+    const gl = this.r.getContext(), px = new Uint8Array(4), all = []; let t0 = 0; this.cam.position.set(20, 9, 14); this.cam.lookAt(0, 1, 0);
+    // the first three include one-off preparation, which can take over a second on the first visit, so the clock starts after them
+    while (all.length < 12 && (all.length < 5 || performance.now() - t0 < 900)) { const t = performance.now(); if (all.length === 3) { if (all[2] > 300) break; t0 = t; } this.draw(true); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); all.push(performance.now() - t); }
     let best = 1e9; for (let i = 3; i + 1 < all.length; i++) best = Math.min(best, (all[i] + all[i + 1]) / 2); // two in a row: one with fresh shadows, one without
-    this.cost = best > 1e8 ? Math.min(...all) : best; // the first few include one-off preparation if (this.cost > 20) { this.setQuality('low'); this.byTest = true; }
+    this.cost = best > 1e8 ? Math.min(...all) : best; if (this.cost > 25) { this.setQuality('low'); this.byTest = true; } // this counts processor and graphics chip one after the other, but in a match they work side by side, so 25 ms here still runs at about 45 pictures a second
   }
 
   /** Side-on silhouettes of the real models, used as HUD and kill-feed icons. */
@@ -157,7 +158,7 @@ export class Game {
     on(window, 'wheel', e => { if (get().locked && Math.abs(e.deltaY) > 1) { const now = performance.now(); if (now - (this.wheelAt || 0) > 90) { this.wheelAt = now; if (get().scoped) this.zoom(e.deltaY < 0 ? 1 : 0); else this.select((this.w + (e.deltaY > 0 ? 1 : WEAPONS.length - 1)) % WEAPONS.length); } } }, { passive: true });
     on(window, 'keydown', e => {
       if (e.target.closest?.('input,select')) return; if (!this.playing) return; if (e.code === 'Tab') { e.preventDefault(); set({ showScores: true }); return; } if (!get().locked) return; if (e.code === 'Enter' || e.code === 'KeyT') { e.preventDefault(); document.exitPointerLock(); set({ chatOpen: true }); return; } if (['Space', 'Slash', 'Quote'].includes(e.code)) e.preventDefault(); if (e.repeat) return; this.keys.add(e.code);
-      const n = /^Digit[1-9]$/.test(e.code) ? e.code[5] - 1 : -1; if (n >= 0 && n < WEAPONS.length) this.select(n); else if (e.code === 'KeyQ') this.select(this.last); else if (e.code === 'KeyR') this.reload(); else if (e.code === 'KeyG') this.toss(); else if (e.code === 'KeyM') voice.toggle(); else if (e.code === 'KeyB') voice.hold(true); else if (e.code === 'KeyC') this.trySlide = true; else if (e.code === 'KeyV' && get().scoped) this.zoom(); else if (e.code === 'Space') this.jumpAt = performance.now();
+      const n = /^Digit[1-9]$/.test(e.code) ? e.code[5] - 1 : -1; if (n >= 0 && n < WEAPONS.length) this.select(n); else if (e.code === 'KeyQ') this.select(this.last); else if (e.code === 'KeyR') this.reload(); else if (e.code === 'KeyG') this.toss(); else if (e.code === 'KeyM' && !get().solo) voice.toggle(); else if (e.code === 'KeyB' && !get().solo) voice.hold(true); else if (e.code === 'KeyC') this.trySlide = true; else if (e.code === 'KeyV' && get().scoped) this.zoom(); else if (e.code === 'Space') this.jumpAt = performance.now();
     });
     on(window, 'keyup', e => { this.keys.delete(e.code); if (e.code === 'Tab') set({ showScores: false }); if (e.code === 'KeyB') voice.hold(false); }); on(window, 'blur', () => { if (get().held) voice.hold(false); this.keys.clear(); this.fire = this.aim = false; set({ showScores: false }); });
   }
@@ -198,7 +199,7 @@ export class Game {
     switch (m.t) {
       case 'rtc': voice.signal(m); break;
       case 'relay': voice.detours(m.n); break;
-      case 'joined': voice.close(); voice.join(); history.replaceState(null, '', '?room=' + m.code); set({ me: m.id, phase: 'lobby', error: '', chat: [], end: null, lobby: null }); break;
+      case 'joined': voice.close(); if (!S.solo) { voice.join(); history.replaceState(null, '', '?room=' + m.code); } set({ me: m.id, phase: 'lobby', error: '', chat: [], end: null, lobby: null }); break;
       case 'lobby': { const was = this.info(S.me)?.team; set({ lobby: m }); if (S.phase !== 'menu') this.syncMap(); const side = this.info(S.me)?.team; if (m.state === 'lobby' && S.phase !== 'menu') { this.clear(); set({ phase: 'lobby', end: null }); } const ids = new Set(m.players.map(p => p.id)); for (const [id, r] of this.remotes) if (!ids.has(id) || r.team !== m.players.find(p => p.id === id).team) { r.c.dispose(); this.remotes.delete(id); } for (const p of m.players) this.remotes.get(p.id)?.c.setSkins(p.sk);
         // friend and enemy looks depend on our own side, so rebuild everyone after a switch
         if (S.phase === 'play' && was !== undefined && side !== was) { for (const r of this.remotes.values()) r.c.dispose(); this.remotes.clear();  this.toast(`You are now on ${TEAMS[side].name}`); } break; }
@@ -212,7 +213,7 @@ export class Game {
       case 'f': { const r = this.remotes.get(m.id); if (!r) break; const a = r.c.root.visible ? r.c.muzzle(V()) : V(r.x, r.y + 1.4, r.z), b = V(...m.e); r.c.kick = 1; this.fx.muzzle(a, m.w); if (m.w !== 1 || Math.random() < 0.6) this.fx.tracer(a, b); audio.play(WEAPONS[m.w].id, { at: a, ref: m.w === 2 ? 16 : m.w === 1 ? 6 : 10 });
         const d = b.clone().sub(a), L = d.length(); d.divideScalar(L || 1); if (m.h === 1) { const h = raycast(a.x, a.y, a.z, d.x, d.y, d.z, L + 1.5); if (h && Math.abs(h.t - L) < 1.2) this.fx.impact(b, h.n, h.box); } else if (m.h === 2) this.fx.body(b, 1 - r.team);
         const e = this.cam.position, t = clamp(e.clone().sub(a).dot(d), 0, L), near = a.clone().addScaledVector(d, t); if (r.team !== this.team && t > 4 && near.distanceTo(e) < 2.2) audio.play('whiz', { at: near, gain: 0.8, rate: 1.1, vary: 0.2 }); break; }
-      case 'h': this.hitmark(m); break;
+      case 'h': this.onHit(m); break;
       case 'd': this.hurt = Math.min(1, this.hurt + m.n / 55 + 0.15); set({ hp: Math.max(0, m.hp) }); audio.play('hurt', { gain: 0.9 }); buzz(35); this.fx.shake = Math.min(1, this.fx.shake + m.n / 160); this.dmgFrom(m.from); break;
       case 'k': this.onKill(m); break;
       case 'g': this.fx.nade(m); break;
@@ -227,13 +228,13 @@ export class Game {
   setPick(i, on) { this.picksOn[i] = on; if (this.world) this.world.picks[i].visible = on; }
   setPicks(p) { p.forEach((v, i) => this.setPick(i, !!v)); }
   clear() { for (const r of this.remotes.values()) r.c.dispose(); this.remotes.clear(); this.alive = false; this.deadAt = 0; this.hurt = 0; }
-  leave() { voice.close(); net.send({ t: 'leave' }); this.clear(); document.exitPointerLock?.(); history.replaceState(null, '', location.pathname); set({ phase: 'menu', lobby: null, end: null, error: '' }); this.syncMap(); }
+  leave() { voice.close(); net.leave(); this.clear(); document.exitPointerLock?.(); history.replaceState(null, '', location.pathname); set({ phase: 'menu', lobby: null, end: null, error: '' }); this.syncMap(); }
   onSpawn(m) {
     const S0 = get();
     if (m.id === S0.me) {
       Object.assign(this.me, { x: m.p[0], y: m.p[1], z: m.p[2], vx: 0, vy: 0, vz: 0, grounded: true }); this.yaw = m.yaw; this.pitch = 0; this.rec = [0, 0]; this.alive = true; this.deadAt = 0; this.h = MOVE.stand; this.slideT = 0; this.hurt = 0; this.ammo = WEAPONS.map(w => ({ mag: w.mag, res: w.reserve })); this.nades = RULES.nades; this.reloading = null; this.nextShot = 0; this.vm.setTeam(this.team); this.vm.select(this.w, true); this.stepY = 0; if (S0.touch) { this.aim = false; this.keys.delete('KeyC'); } set({ hp: 100, dead: null, aiming: false, low: false }); this.syncAmmo(); return;
     }
-    const r = this.remote(m.id); if (!r) return; r.buf = []; r.x = m.p[0]; r.y = m.p[1]; r.z = m.p[2]; r.yaw = m.yaw; r.alive = true; r.c.revive(); r.c.root.position.set(r.x, r.y, r.z);
+    const r = this.remote(m.id); if (!r) return; r.buf = []; r.hp = RULES.hp; r.x = m.p[0]; r.y = m.p[1]; r.z = m.p[2]; r.yaw = m.yaw; r.alive = true; r.c.revive(); r.c.root.position.set(r.x, r.y, r.z);
   }
   remote(id) { let r = this.remotes.get(id); if (r) return r; const i = this.info(id); if (!i || id === get().me) return null; r = { team: i.team, c: new Character(i.team, i.name, i.team === this.team, !this.Q.full, i.sk, this.shop), buf: [], shade: 1, shadeAt: 0, x: 0, y: -50, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, flags: 0, w: 0, alive: false, step: 0 }; this.scene.add(r.c.root); this.remotes.set(id, r); return r; }
   snapshot(m) {
@@ -241,7 +242,7 @@ export class Game {
     const late = net.now() - m.s; this.late += (clamp(late, 0, 360) - this.late) * (late > this.late ? 0.5 : 0.01);
     for (const [id, x, y, z, yaw, pitch, flags, w, hp] of m.p) {
       if (id === get().me) { if (this.alive) set({ hp, protect: !!(flags & F.protect) }); continue; }
-      const r = this.remote(id); if (!r) continue; if (!r.alive) { r.alive = true; r.c.revive(); r.buf = []; } r.buf.push({ t: m.s, x, y, z, yaw, pitch, flags, w }); if (r.buf.length > 30) r.buf.shift();
+      const r = this.remote(id); if (!r) continue; if (!r.alive) { r.alive = true; r.c.revive(); r.buf = []; } r.hp = hp; r.buf.push({ t: m.s, x, y, z, yaw, pitch, flags, w }); if (r.buf.length > 30) r.buf.shift();
     }
   }
   onKill(m) {
@@ -254,26 +255,38 @@ export class Game {
   }
   banner(title, sub) { const key = ++this.uid; set({ banner: { title, sub, key } }); setTimeout(() => get().banner?.key === key && set({ banner: null }), 1900); }
   toast(text) { const key = ++this.uid; set({ toast: { text, key } }); setTimeout(() => get().toast?.key === key && set({ toast: null }), 2600); }
-  hitmark(m) { audio.play(m.head ? 'head' : 'hit', { gain: m.head ? 0.8 : 0.65 }); const e = this.ui.hit; if (e) { e.className = 'hitmark' + (m.kill ? ' kill' : m.head ? ' head' : ''); e.getAnimations().forEach(a => a.cancel()); e.animate([{ opacity: 1, transform: `translate(-50%,-50%) scale(${m.kill ? 1.5 : 1.15})` }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.35 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1)' }], { duration: m.kill ? 480 : 260 }); }
-    const L = this.ui.numbers; if (L) { const v = V(m.p[0], m.p[1] + 1.8, m.p[2]).project(this.cam); if (v.z < 1) { const n = document.createElement('b'); n.textContent = m.n; if (m.head) n.className = 'head'; n.style.left = (v.x * 50 + 50) + '%'; n.style.top = (50 - v.y * 50) + '%'; L.append(n); const dx = (Math.random() - 0.5) * 60; n.animate([{ transform: 'translate(0,0)', opacity: 1 }, { transform: `translate(${dx}px,-46px)`, opacity: 0 }], { duration: 750, easing: 'ease-out' }).onfinish = () => n.remove(); } } }
+  /** Sound and cross for a shot that landed. */
+  hitmark(head, kill, quiet) { if (!quiet) audio.play(head ? 'head' : 'hit', { gain: head ? 0.8 : 0.65 }); const e = this.ui.hit; if (e) { e.className = 'hitmark' + (kill ? ' kill' : head ? ' head' : ''); e.getAnimations().forEach(a => a.cancel()); e.animate([{ opacity: 1, transform: `translate(-50%,-50%) scale(${kill ? 1.5 : 1.15})` }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.35 }, { opacity: 0, transform: 'translate(-50%,-50%) scale(1)' }], { duration: kill ? 480 : 260 }); } }
+  /** Shows the cross for our own shot without waiting for the server, unless that enemy cannot be hurt or our earlier shots should have finished them already. */
+  guess(r, dist, part) {
+    const W = WEAPONS[this.w], old = this.hits = this.hits.filter(h => this.time - h.at < 1.2); if (r.flags & F.protect || old.reduce((hp, h) => (h.r === r ? hp - h.n : hp), r.hp ?? RULES.hp) <= 0.5) return;
+    const fall = dist <= W.near ? 1 : Math.max(W.min, 1 - (1 - W.min) * (dist - W.near) / (W.far - W.near)); old.push({ r, at: this.time, n: W.dmg * fall * (part === 2 ? W.head : part === 0 ? 0.85 : 1) }); this.hitmark(part === 2);
+  }
+  /** The server's word on a hit: how much, and whether it killed. The cross was already shown, unless only the server saw it land. */
+  onHit(m) {
+    const r = this.remotes.get(m.v), i = this.hits.findIndex(h => h.r === r && this.time - h.at < 1.2), seen = i >= 0; if (seen) this.hits.splice(0, i + 1); if (r) r.hp = m.kill ? 0 : (r.hp ?? RULES.hp) - m.n; if (!seen || m.kill) this.hitmark(m.head, m.kill, seen);
+    const L = this.ui.numbers; if (L) { const v = V(m.p[0], m.p[1] + 1.8, m.p[2]).project(this.cam); if (v.z < 1) { const n = document.createElement('b'); n.textContent = m.n; if (m.head) n.className = 'head'; n.style.left = (v.x * 50 + 50) + '%'; n.style.top = (50 - v.y * 50) + '%'; L.append(n); const dx = (Math.random() - 0.5) * 60; n.animate([{ transform: 'translate(0,0)', opacity: 1 }, { transform: `translate(${dx}px,-46px)`, opacity: 0 }], { duration: 750, easing: 'ease-out' }).onfinish = () => n.remove(); } }
+  }
   dmgFrom(p) { const L = this.ui.dmg; if (!L) return; const e = document.createElement('i'); L.append(e); const a = Math.atan2(-(p[0] - this.me.x), -(p[2] - this.me.z)); e.style.transform = `rotate(${-wrap(a - this.yaw)}rad)`; e.animate([{ opacity: 0.95 }, { opacity: 0 }], { duration: 1100 }).onfinish = () => e.remove(); }
   syncAmmo() { const a = this.ammo[this.w]; set({ w: this.w, mag: a.mag, res: a.res, nades: this.nades, reloading: this.reloading ? this.reloading.d : 0 }); }
 
   // ---- actions ----
   select(n) { if (!this.alive || n === this.w) return; this.last = this.w; this.w = n; this.reloading = null; this.vm.select(n); this.nextShot = this.time + 0.36; audio.play('swap', { gain: 0.5 }); this.syncAmmo(); }
-  reload() { const a = this.ammo[this.w]; if (!this.alive || this.reloading || a.mag >= WEAPONS[this.w].mag || a.res <= 0 || this.vm.busy) return; this.sendState(); net.send({ t: 'reload' }); const d = reloadTime(this.w, a.mag); this.reloading = { until: this.time + d, d }; this.vm.startReload(this.w, a.mag); this.syncAmmo(); }
+  /** The room's ammo rule: 0 normal, 1 endless, 2 endless without reloading. */
+  get endless() { return get().lobby?.opt.ammo || 0; }
+  reload() { const a = this.ammo[this.w]; if (!this.alive || this.reloading || a.mag >= WEAPONS[this.w].mag || (a.res <= 0 && !this.endless) || this.vm.busy) return; this.sendState(); net.send({ t: 'reload' }); const d = reloadTime(this.w, a.mag); this.reloading = { until: this.time + d, d }; this.vm.startReload(this.w, a.mag); this.syncAmmo(); }
   toss() {
     if (!this.alive || this.nades <= 0 || this.time < (this.tossAt || 0) || net.now() < this.goAt) return; this.tossAt = this.time + 0.8; this.nades--; this.reloading && this.vm.select(this.w, true); this.reloading = null; this.nextShot = this.time + 0.45; this.vm.throwNade(); this.syncAmmo(); audio.play('ping', { gain: 0.5 });
     const life = this.deadCount = (this.deadCount || 0); setTimeout(() => { if (!this.alive || life !== this.deadCount) return; const p = this.pitch + 0.16, c = Math.cos(p), d = [-Math.sin(this.yaw) * c, Math.sin(p), -Math.cos(this.yaw) * c], s = 17; const e = this.eye(); net.send({ t: 'nade', o: [e.x + d[0] * 0.3, e.y, e.z + d[2] * 0.3].map(r3), v: [d[0] * s + this.me.vx * 0.5, d[1] * s + 1, d[2] * s + this.me.vz * 0.5].map(r3) }); }, 230);
   }
   eye(out = V()) { return out.set(this.me.x, this.me.y + (this.h < MOVE.stand - 0.05 ? MOVE.eyeCrouch : MOVE.eyeStand), this.me.z); }
   shoot() {
-    const W = WEAPONS[this.w], a = this.ammo[this.w], me = this.me; a.mag--; this.nextShot = Math.max(this.nextShot, this.time - 0.02) + 60 / W.rpm;
+    const W = WEAPONS[this.w], a = this.ammo[this.w], me = this.me; if (this.endless < 2) a.mag--; this.nextShot = Math.max(this.nextShot, this.time - 0.02) + 60 / W.rpm;
     const A = this.vm.ads, sp = this.spread(), an = Math.random() * 6.283, q = Math.sqrt(Math.random()) * sp, y = this.yaw + this.rec[1] + this.aimOff[0] + Math.cos(an) * q, p = clamp(this.pitch + this.rec[0] + this.aimOff[1] + Math.sin(an) * q, -1.55, 1.55), d = V(-Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p)), o = this.eye();
     this.sendState(); net.send({ t: 'fire', o: o.toArray().map(r3), d: d.toArray().map(v => Math.round(v * 1e5) / 1e5), rt: Math.round(this.renderT) });
-    // local result is only for effects; the server decides the damage
+    // what we see decides the effects and the hit mark, so they come at once; the server decides the damage
     const hit = raycast(o.x, o.y, o.z, d.x, d.y, d.z, 200); let dist = hit ? hit.t : 200, who = null; for (const r of this.remotes.values()) { if (!r.alive || r.team === this.team) continue; const h = rayPlayer(o.x, o.y, o.z, d.x, d.y, d.z, r, r.flags & (F.crouch | F.slide) ? MOVE.crouch : MOVE.stand, r.yaw); if (h && h.t < dist) { dist = h.t; who = [r, h.part]; } }
-    const e = o.clone().addScaledVector(d, dist); if (who) { this.fx.body(e, who[0].team, who[1] === 2); who[0].c.hit(); } else if (hit) this.fx.impact(e, hit.n, hit.box);
+    const e = o.clone().addScaledVector(d, dist); if (who) { this.fx.body(e, who[0].team, who[1] === 2); who[0].c.hit(); this.guess(who[0], dist, who[1]); } else if (hit) this.fx.impact(e, hit.n, hit.box);
     const m = this.vm.world('muzzle', this.cam, V()); if (this.w !== 2 || A < 0.9) this.fx.muzzle(m, this.w, true); if (dist > 6 && this.w !== 1) this.fx.tracer(m, e); this.vm.fire(this.w); if (this.w !== 2) this.ejectShell(); audio.play(W.id, { gain: 0.95 });
     const k = RECOIL * (1 - A * 0.25) * (this.h < 1.7 ? 0.75 : 1), rp = W.recoil[0] * k, ry = (Math.random() - 0.5) * 2 * W.recoil[1] * k; this.pitch = clamp(this.pitch + rp * 0.38, -1.52, 1.52); this.yaw += ry * 0.4; this.rec[0] += rp * 0.62; this.rec[1] += ry * 0.6; this.bloom = Math.min(1, this.bloom + 0.22); this.fx.shake = Math.max(this.fx.shake, RECOIL * (this.w === 2 ? 0.35 : 0.05)); this.syncAmmo(); if (a.mag === 0 && this.w !== 2) setTimeout(() => this.ammo[this.w] === a && a.mag === 0 && this.reload(), 180);
   }
@@ -296,7 +309,7 @@ export class Game {
     this.flags = (low ? F.crouch : 0) | (this.sprinting && speedNow > 5.5 ? F.sprint : 0) | (ads ? F.ads : 0) | (m.grounded ? 0 : F.air) | (this.slideT > 0 ? F.slide : 0);
   }
   combat(dt) {
-    const W = WEAPONS[this.w], a = this.ammo[this.w]; if (this.reloading && this.time >= this.reloading.until) { const n = Math.min(W.mag - a.mag, a.res); a.mag += n; a.res -= n; this.reloading = null; this.syncAmmo(); }
+    const W = WEAPONS[this.w], a = this.ammo[this.w]; if (this.reloading && this.time >= this.reloading.until) { const n = this.endless ? W.mag - a.mag : Math.min(W.mag - a.mag, a.res); a.mag += n; if (!this.endless) a.res -= n; this.reloading = null; this.syncAmmo(); }
     const S0 = get(), touch = S0.touch, want = W.auto || (touch && !W.scope) ? this.fire || (touch && S0.settings.autofire && this.onTarget()) : this.trigger; if (want && get().locked && !this.reloading && !this.vm.busy && this.time >= this.nextShot && net.now() >= this.goAt) { this.trigger = false; if (a.mag > 0) this.shoot(); else { this.nextShot = this.time + 0.3; audio.play('dry', { gain: 0.7 }); this.reload(); } }
     if (this.trigger && this.time > this.nextShot + 0.1 - (W.auto || (touch && !W.scope) ? 1 : 0)) this.trigger = false; this.bloom = Math.max(0, this.bloom - dt * 2.4); const k = Math.exp(-dt * (this.time < this.nextShot + 0.04 ? 5 : 9)); this.rec[0] *= k; this.rec[1] *= k;
   }
@@ -309,12 +322,21 @@ export class Game {
     this.steady += ((want ? 0.07 : this.winded ? 1.9 : 1) - this.steady) * Math.min(1, dt * 6);
   }
   updateRemotes(dt) {
-    this.delay += clamp(clamp(this.late + 45, 70, 400) - this.delay, -60 * dt, 140 * dt); const T = this.renderT = net.now() - this.delay, tagSize = Math.tan(this.cam.fov * Math.PI / 360) / 0.87; for (const r of this.remotes.values()) {
+    this.delay += clamp(clamp(this.late + 45, 70, 400) - this.delay, -60 * dt, 140 * dt); const T = this.renderT = net.now() - this.delay; for (const r of this.remotes.values()) {
       const b = r.buf; while (b.length > 2 && b[1].t <= T) b.shift();
       if (r.alive && b.length) { const p = b[0], q = b[1] || p, k = q === p ? 0 : clamp((T - p.t) / (q.t - p.t || 1), 0, 1.4), ox = r.x, oz = r.z, far = Math.hypot(q.x - p.x, q.z - p.z) > 4; const mix = (a, c) => (far ? c : a + (c - a) * k); r.x = mix(p.x, q.x); r.y = mix(p.y, q.y); r.z = mix(p.z, q.z); r.yaw = p.yaw + wrap(q.yaw - p.yaw) * Math.min(1, k); r.pitch = p.pitch + (q.pitch - p.pitch) * Math.min(1, k); r.flags = q.flags; r.w = q.w; if (dt > 0 && !far) { const e = Math.min(1, dt * 14); r.vx += ((r.x - ox) / dt - r.vx) * e; r.vz += ((r.z - oz) / dt - r.vz) * e; }
         const sp = Math.hypot(r.vx, r.vz); if (sp > 3.4 && !(r.flags & (F.air | F.crouch))) { r.step += sp * dt; if (r.step > 2.3) { r.step = 0; audio.play('step', { at: r, ref: 3.2, gain: r.team === this.team ? 0.35 : 0.95, vary: 0.14 }); } } }
-      if (this.world && this.time > r.shadeAt) { r.shadeAt = this.time + 0.2; r.shade = this.shade(r, 0.6); } const sh = r.c.shade.value; sh.setScalar(sh.x + (r.shade - sh.x) * Math.min(1, dt * 6));
-      r.c.root.position.set(r.x, r.y, r.z); r.zoom = tagSize; r.c.update(dt, r);
+    }
+  }
+  /** Poses the soldiers who can be seen. Someone whose body and shadow are both out of view is left alone, and catches up when they come into view. */
+  poseRemotes(dt) {
+    const c = this.cam, s = this.world.sunDir, ball = this.ball, view = this.view.setFromProjectionMatrix(this.vp.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)), half = Math.tan(c.fov * Math.PI / 360), tagSize = half / 0.87; FOE.width.value = half * 2 * 0.0032; // of the screen's height
+    for (const r of this.remotes.values()) {
+      // one ball around the body and the place where its shadow falls
+      const root = r.c.root, h = (r.y + 1) / Math.max(0.2, s.y) / 2; r.wait = (r.wait || 0) + dt; ball.center.set(r.x - s.x * h, r.y + 1 - s.y * h, r.z - s.z * h); ball.radius = h + 1.7 + (r.c.tag ? Math.hypot(r.x - c.position.x, r.z - c.position.z) * 0.1 : 0);
+      if (!(root.visible = view.intersectsSphere(ball))) continue;
+      if (this.time > r.shadeAt) { r.shadeAt = this.time + 0.2; r.shade = this.shade(r, r.c.foe ? 1 : 0.6); } const sh = r.c.shade.value; sh.setScalar(sh.x + (r.shade - sh.x) * Math.min(1, r.wait * 6));
+      root.position.set(r.x, r.y, r.z); r.zoom = tagSize; r.c.update(r.wait, r); r.wait = 0;
     }
   }
   frame(now) {
@@ -338,7 +360,7 @@ export class Game {
     }
     if (Math.abs(cam.fov - fov) > 0.01) { const k = this.vm.ads > 0.02 && P && this.alive ? 1 : Math.min(1, dt * 9); cam.fov += (fov - cam.fov) * (P ? k : 1); cam.updateProjectionMatrix(); }
     if (P && this.alive && S.hp < 30 && this.time > (this.beatAt || 0)) { this.beatAt = this.time + 0.85; audio.play('beat', { gain: 0.8, vary: 0 }); }
-    this.hurt = Math.max(P && this.alive && S.hp < 35 ? 0.32 + Math.sin(this.time * 6) * 0.07 : 0, this.hurt - dt * 1.4); { const el = this.ui.hurt, v = P ? Math.round(this.hurt * 40) / 40 : 0; if (el && el.v !== v) { el.v = v; el.style.opacity = v; el.style.visibility = v ? 'visible' : 'hidden'; } } this.fx.update(dt, cam, this.pxH); cam.updateMatrixWorld(); audio.listen(cam.position, cam.getWorldDirection(this.fwd ??= V())); if (this.stand?.on) this.drawStand(dt); else this.draw(vm); if (P) this.hud(S);
+    this.hurt = Math.max(P && this.alive && S.hp < 35 ? 0.32 + Math.sin(this.time * 6) * 0.07 : 0, this.hurt - dt * 1.4); { const el = this.ui.hurt, v = P ? Math.round(this.hurt * 40) / 40 : 0; if (el && el.v !== v) { el.v = v; el.style.opacity = v; el.style.visibility = v ? 'visible' : 'hidden'; } } this.fx.update(dt, cam, this.pxH); cam.updateMatrixWorld(); if (P || S.phase === 'end') this.poseRemotes(dt); audio.listen(cam.position, cam.getWorldDirection(this.fwd ??= V())); if (this.stand?.on) this.drawStand(dt); else this.draw(vm); if (P) this.hud(S);
   }
   /**
    * Trades a little resolution (then quality, on Auto) for a steady frame rate, and takes it back once there is room.
@@ -352,15 +374,17 @@ export class Game {
     if (this.settle) { this.settle = false; return; } // the first reading after a change includes the change itself
     if (this.trial) {
       const { from, was, up } = this.trial; this.trial = null;
-      if (up ? fps < 54 : fps < was * 1.06) { this.wait = Math.min(240, (this.wait || 15) * 2); this[up ? 'noUp' : 'noDown'] = t + this.wait; size(from); this.settle = true; return; }
+      if (up ? fps < 54 : fps < was * 1.06) { this.wait = Math.min(240, (this.wait || 15) * 2); this[up ? 'noUp' : 'noDown'] = t + this.wait; if (!up && fps < 45) this.heavy = true; size(from); this.settle = true; return; }
     }
     this.slow = fps < 54 ? (this.slow || 0) + 1 : 0; this.good = fps > 57 ? (this.good || 0) + 1 : 0;
     const go = (to, up) => { this.trial = { from: this.scale, was: fps, up }; size(to); this.settle = true; };
     // stay close to one drawn pixel per screen pixel; only a really slow device may go softer
     const floor = Math.min(1, (fps < 30 ? 0.65 : 0.85) / (this.r.getPixelRatio() / this.scale));
-    if (this.slow >= 3 && t > (this.noDown || 0)) {
-      if (this.scale > floor + 0.01) go(Math.max(floor, this.scale - 0.1), false);
-      else if (this.q === 'auto' && this.tier === 'medium' && (fps < 38 || !this.alive)) { this.setQuality('low'); this.settle = true; }
+    // simpler surfaces take a moment to prepare, so they wait until the player is out of the fight
+    if (this.heavy && !this.alive) { this.heavy = false; if (this.q === 'auto' && this.tier === 'medium') { this.setQuality('low'); this.settle = true; return; } }
+    if (this.slow >= (fps < 40 ? 1 : fps < 48 ? 2 : 3) && t > (this.noDown || 0)) {
+      if (this.scale > floor + 0.01) go(Math.max(floor, this.scale - (fps < 40 ? 0.2 : 0.1)), false);
+      else if (fps < 48 || !this.alive) this.heavy = true;
     } else if (this.good >= 4 && this.scale < 1 && t > (this.noUp || 0)) go(1, true);
   }
   /** Keeps the parts of the scope picture that move: the dark edge that drifts when the eye is off centre, the range and the breath left. */

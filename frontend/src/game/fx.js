@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lazy } from './lazy.js';
 import { raycast } from './level.js';
 import { stepNade, NADE_DT } from '../shared/physics.js';
 import { buildNade, gunMaterial } from './guns.js';
@@ -7,22 +8,28 @@ import { audio } from './audio.js';
 const r = (a, b) => a + Math.random() * (b - a), HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
 
 /** CPU particles drawn as one Points object. */
+const STRIDE = 18; // numbers per particle: place, speed, life left and in all, size, growth, colour, strength, gravity, drag, turn, spin
 class Particles {
   constructor(scene, max, map, additive) {
-    this.max = max; this.i = 0; this.p = Array.from({ length: max }, () => ({ life: 0 })); const g = new THREE.BufferGeometry(), a = (n, s) => { const b = new THREE.BufferAttribute(new Float32Array(max * s), s); b.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, b); return b; };
+    this.max = max; this.i = this.n = 0; this.d = new Float32Array(max * STRIDE); const g = new THREE.BufferGeometry(), a = (n, s) => { const b = new THREE.BufferAttribute(new Float32Array(max * s), s); b.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, b); return b; };
     this.pos = a('position', 3); this.col = a('tint', 4); this.siz = a('size', 2);
     this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, uniforms: { map: { value: map }, scale: { value: 500 } },
       vertexShader: 'attribute vec4 tint; attribute vec2 size; uniform float scale; varying vec4 c; varying float a; void main(){ c=tint; a=size.y; vec4 m=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*m; gl_PointSize=min(900., size.x*scale/max(.05,-m.z)); if(tint.a<=0.) gl_Position=vec4(2.,2.,2.,1.); }',
       fragmentShader: 'uniform sampler2D map; varying vec4 c; varying float a; void main(){ vec2 p=gl_PointCoord-.5; float s=sin(a),k=cos(a); p=mat2(k,s,-s,k)*p; if(max(abs(p.x),abs(p.y))>.5) discard; gl_FragColor=c*texture2D(map,p+.5);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
-    const m = new THREE.Points(g, this.mat); m.frustumCulled = false; m.renderOrder = additive ? 6 : 5; scene.add(m);
+    const m = this.m = new THREE.Points(g, this.mat); m.frustumCulled = false; m.renderOrder = additive ? 6 : 5; scene.add(m);
   }
-  emit(x, y, z, vx, vy, vz, life, size, grow, col, alpha, grav = 0, drag = 0) { Object.assign(this.p[this.i = (this.i + 1) % this.max], { x, y, z, vx, vy, vz, life, max: life, size, grow, r: col[0], g: col[1], b: col[2], alpha, grav, drag, rot: r(0, 6), sp: r(-0.6, 0.6) }); }
+  emit(x, y, z, vx, vy, vz, life, size, grow, col, alpha, grav = 0, drag = 0) {
+    const D = this.d, a = (this.n < this.max ? this.n++ : (this.i = (this.i + 1) % this.max)) * STRIDE; D[a] = x; D[a + 1] = y; D[a + 2] = z; D[a + 3] = vx; D[a + 4] = vy; D[a + 5] = vz; D[a + 6] = D[a + 7] = life; D[a + 8] = size; D[a + 9] = grow; D[a + 10] = col[0]; D[a + 11] = col[1]; D[a + 12] = col[2]; D[a + 13] = alpha; D[a + 14] = grav; D[a + 15] = drag; D[a + 16] = r(0, 6); D[a + 17] = r(-0.6, 0.6);
+  }
+  /** Only living particles are kept, moved and sent to the graphics card; with none, nothing is drawn at all. */
   update(dt) {
-    for (let i = 0; i < this.max; i++) {
-      const q = this.p[i]; if (q.life <= 0) { this.col.array[i * 4 + 3] = 0; continue; } q.life -= dt; const d = Math.exp(-q.drag * dt); q.vx *= d; q.vy = q.vy * d - q.grav * dt; q.vz *= d; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; if (q.y < 0.02) { q.y = 0.02; q.vy *= -0.4; q.vx *= 0.6; q.vz *= 0.6; } q.size += q.grow * dt; q.rot += q.sp * dt; const k = Math.max(0, q.life / q.max);
-      this.pos.array[i * 3] = q.x; this.pos.array[i * 3 + 1] = q.y; this.pos.array[i * 3 + 2] = q.z; const c = this.col.array; c[i * 4] = q.r; c[i * 4 + 1] = q.g; c[i * 4 + 2] = q.b; c[i * 4 + 3] = q.alpha * Math.min(1, k * 1.8); this.siz.array[i * 2] = q.size; this.siz.array[i * 2 + 1] = q.rot;
+    const D = this.d, P = this.pos.array, C = this.col.array, Z = this.siz.array; let n = 0;
+    for (let i = 0; i < this.n; i++) {
+      let a = i * STRIDE; const life = D[a + 6] - dt; if (life <= 0) continue; if (i !== n) { D.copyWithin(n * STRIDE, a, a + STRIDE); a = n * STRIDE; } D[a + 6] = life; const k = Math.exp(-D[a + 15] * dt), p = n * 3, c = n * 4; D[a + 3] *= k; D[a + 4] = D[a + 4] * k - D[a + 14] * dt; D[a + 5] *= k;
+      D[a] += D[a + 3] * dt; D[a + 1] += D[a + 4] * dt; D[a + 2] += D[a + 5] * dt; if (D[a + 1] < 0.02) { D[a + 1] = 0.02; D[a + 4] *= -0.4; D[a + 3] *= 0.6; D[a + 5] *= 0.6; } D[a + 8] += D[a + 9] * dt; D[a + 16] += D[a + 17] * dt;
+      P[p] = D[a]; P[p + 1] = D[a + 1]; P[p + 2] = D[a + 2]; C[c] = D[a + 10]; C[c + 1] = D[a + 11]; C[c + 2] = D[a + 12]; C[c + 3] = D[a + 13] * Math.min(1, life / D[a + 7] * 1.8); Z[n * 2] = D[a + 8]; Z[n * 2 + 1] = D[a + 16]; n++;
     }
-    this.pos.needsUpdate = this.col.needsUpdate = this.siz.needsUpdate = true;
+    this.n = n; if (!(this.m.visible = n > 0)) return; this.m.geometry.setDrawRange(0, n); for (const k of [this.pos, this.col, this.siz]) { k.addUpdateRange(0, n * k.itemSize); k.needsUpdate = true; }
   }
 }
 const WOOD = [0.6, 0.45, 0.28], DUSTC = { container: [0.5, 0.42, 0.36], crate: WOOD, concrete: [0.62, 0.58, 0.52], sandbag: [0.62, 0.52, 0.36], boat: WOOD, cart: WOOD, table: WOOD, stall: WOOD, deck: WOOD, walk: WOOD, planter: [0.4, 0.42, 0.28], chapel: [0.86, 0.85, 0.82], house: [0.86, 0.85, 0.82], terrace: [0.86, 0.85, 0.82], row: [0.86, 0.85, 0.82] };
@@ -32,13 +39,13 @@ export class Effects {
   constructor(scene, T) {
     this.scene = scene; this.spark = new Particles(scene, 700, T.glow, true); this.smoke = new Particles(scene, 420, T.smoke, false);
     // tracers
-    const tg = new THREE.CylinderGeometry(0.007, 0.007, 1, 5, 1, true); tg.rotateX(Math.PI / 2); this.tr = Array.from({ length: 40 }, () => { const m = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3, 1.3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); m.visible = false; scene.add(m); return { m, t: 0 }; }); this.ti = 0;
+    const tg = new THREE.CylinderGeometry(0.007, 0.007, 1, 5, 1, true); tg.rotateX(Math.PI / 2); this.tr = Array.from({ length: 40 }, () => { const m = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3, 1.3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); m.visible = false; scene.add(lazy(m)); return { m, t: 0 }; }); this.ti = 0;
     // bullet holes and shells
     this.holes = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.13, 0.13), new THREE.MeshStandardMaterial({ map: T.hole, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, roughness: 1 }), 220); this.hi = 0;
     const sg = new THREE.CylinderGeometry(0.0055, 0.0055, 0.026, 7); this.shells = new THREE.InstancedMesh(sg, new THREE.MeshStandardMaterial({ color: 0xd8a848, metalness: 0.9, roughness: 0.3 }), 60); this.sh = Array.from({ length: 60 }, () => ({ life: 0 })); this.si = 0;
     for (const im of [this.holes, this.shells]) { for (let i = 0; i < im.count; i++) im.setMatrixAt(i, HIDE); im.frustumCulled = false; scene.add(im); }
     // muzzle flashes for other players and two reusable lights
-    this.fl = Array.from({ length: 10 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.flash, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3.4, 2.6, 1.7) })); s.visible = false; scene.add(s); return { s, t: 0 }; }); this.fi = 0;
+    this.fl = Array.from({ length: 10 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.flash, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3.4, 2.6, 1.7) })); s.visible = false; scene.add(lazy(s)); return { s, t: 0 }; }); this.fi = 0;
     this.lights = [0].map(() => { const l = new THREE.PointLight(0xffa24a, 0, 14, 1.7); scene.add(l); return { l, k: 0, d: 20 }; }); this.nades = new Map(); this.nadeModel = new THREE.Mesh(buildNade(1).geometry, gunMaterial()); this.nadeModel.castShadow = true; this.shake = 0; this.o = new THREE.Object3D(); this.cam = new THREE.Vector3();
   }
   light(p, power, decay, boom) { const L = this.lights[0]; if (!boom && L.k > power * 1.5) return; L.l.position.copy(p); L.k = power; L.d = decay; }

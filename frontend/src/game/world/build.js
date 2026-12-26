@@ -48,13 +48,13 @@ function water(w, time) {
 
 /** Health packs and ammo boxes: three draw calls however many a map has. */
 function pickups(root, list) {
-  const std = o => new THREE.MeshStandardMaterial(o), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = V(), S = V();
+  const std = o => new THREE.MeshStandardMaterial(o), dark = new THREE.MeshDepthMaterial(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = V(), S = V();
   const kit = new Kit(null), h = kit.f('hp'), a = kit.f('am'), box = (b, w, hh, d, x, y, z, c) => b.box(x - w / 2, y - hh / 2, z - d / 2, x + w / 2, y + hh / 2, z + d / 2, 0, c);
   box(h, 0.54, 0.34, 0.3, 0, 0, 0, [0.86, 0.86, 0.83]); box(h, 0.56, 0.05, 0.32, 0, 0.02, 0, [0.6, 0.62, 0.6]); box(h, 0.2, 0.04, 0.05, 0, 0.2, 0, [0.12, 0.12, 0.12]); for (const s of [-0.155, 0.155]) { box(h, 0.2, 0.065, 0.012, 0, -0.01, s, [0.02, 0.55, 0.2]); box(h, 0.065, 0.2, 0.012, 0, -0.01, s, [0.02, 0.55, 0.2]); }
   box(a, 0.56, 0.32, 0.3, 0, 0, 0, [0.1, 0.14, 0.055]); box(a, 0.58, 0.06, 0.32, 0, 0.14, 0, [0.14, 0.19, 0.08]); for (const x of [-0.2, 0.2]) box(a, 0.05, 0.34, 0.33, x, 0, 0, [0.06, 0.08, 0.04]); for (const x of [-0.09, 0, 0.09]) box(a, 0.05, 0.15, 0.32, x, -0.02, 0, [0.9, 0.55, 0.08]);
   const items = list.map(p => ({ ...p, visible: true })), groups = [['hp', h, 0x2fe07f], ['ammo', a, 0xffb52e]].map(([k, b, col]) => {
     const own = items.filter(p => p.k === k), n = Math.max(1, own.length), mesh = new THREE.InstancedMesh(b.build(), std({ vertexColors: true, roughness: 0.55, metalness: 0.1 }), n), ring = new THREE.InstancedMesh(new THREE.RingGeometry(0.46, 0.56, 36).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, depthWrite: false }), n);
-    mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = ring.frustumCulled = false; root.add(mesh, ring); return { own, mesh, ring };
+    mesh.castShadow = mesh.receiveShadow = true; mesh.customDepthMaterial = dark; mesh.frustumCulled = ring.frustumCulled = false; root.add(mesh, ring); return { own, mesh, ring };
   });
   items.update = t => { for (const { own, mesh, ring } of groups) { own.forEach((p, i) => { const s = p.visible ? 1 : 0; mesh.setMatrixAt(i, M.compose(P.set(p.x, p.y + 0.62 + Math.sin(t * 2 + p.x) * 0.06, p.z), Q.setFromEuler(E.set(0, t * 1.3 + p.z, 0)), S.setScalar(s))); ring.setMatrixAt(i, M.compose(P.set(p.x, p.y + 0.02, p.z), Q.identity(), S.setScalar(s * (0.94 + 0.06 * Math.sin(t * 3 + p.x))))); }); mesh.instanceMatrix.needsUpdate = ring.instanceMatrix.needsUpdate = true; } };
   return items;

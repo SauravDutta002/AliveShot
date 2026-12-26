@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { buildGun, buildNade, buildHand } from './guns.js';
 import { WEAPONS, RECOIL, reloadTime } from '../shared/config.js';
+import { lazy } from './lazy.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const ease = t => t * t * (3 - 2 * t);
@@ -49,7 +50,7 @@ export class ViewModel {
     this.flashLight = new THREE.PointLight(0xffa850, 0, 1.6, 1.6); this.scene.add(this.sun, this.sun.target, this.flashLight);
     this.root = new THREE.Group(); this.scene.add(this.root);
     this.guns = []; this.gun(0);
-    this.nade = buildNade(); this.nade.visible = false; this.scene.add(this.nade);
+    this.nade = lazy(buildNade()); this.nade.visible = false; this.scene.add(this.nade);
     this.setTeam(0);
     this.flash = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: flashTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: new THREE.Color(3, 2.4, 1.8) }));
     this.flash.visible = false; this.root.add(this.flash);
@@ -65,7 +66,7 @@ export class ViewModel {
     const c = t ? 0x2a93bd : 0xd8601f; this.R = buildHand(1, c, true); this.L = buildHand(-1, c); this.scene.add(this.R.hand, this.R.arm, this.L.hand, this.L.arm);
   }
   /** Builds a gun the first time it is needed. */
-  gun(i) { if (this.guns[i]) return this.guns[i]; const g = this.guns[i] = buildGun[i](); g.visible = false; this.root.add(g); return g; }
+  gun(i) { if (this.guns[i]) return this.guns[i]; const g = this.guns[i] = lazy(buildGun[i]()); g.visible = false; this.root.add(g); return g; }
   select(w, instant) { this.reload = this.cycle = null; this.next = w; this.swap = instant ? 0.5 : Math.min(this.swap >= 0.5 ? 1 - this.swap : this.swap, 0.45); if (instant) this.show(w); }
   show(w) { this.gun(this.w).visible = false; this.w = w; this.gun(w).visible = true; }
   get busy() { return this.swap < 0.85 || this.throwT < 0.7; }

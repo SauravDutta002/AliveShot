@@ -12,12 +12,12 @@ let nextId = 1;
 export const cleanName = n => String(n ?? '').replace(/[^\p{L}\p{N} _\-.]/gu, '').trim().slice(0, 14) || 'Player';
 
 export class Room {
-  constructor(code, onEmpty, hooks = {}, map = 0) {
+  constructor(code, onEmpty, hooks = {}, map = 0, ammo = 0) {
     this.hooks = hooks;
     this.code = code; this.onEmpty = onEmpty;
     this.players = new Map();
     // friend rooms hold real players only; the solo practice button turns bots on
-    this.bots = false; this.opt = { ...DEFAULTS, size: 0, map: OPTIONS.map.includes(map) ? map : 0 };
+    this.bots = false; this.opt = { ...DEFAULTS, size: 0, map: OPTIONS.map.includes(map) ? map : 0, ammo: OPTIONS.ammo.includes(ammo) ? ammo : 0 };
     this.state = 'lobby'; this.host = 0;
     this.score = [0, 0]; this.goAt = 0; this.endAt = 0; this.over = false;
     this.nades = []; this.nadeId = 1;
@@ -206,7 +206,7 @@ export class Room {
     p.budget -= gap;
     const len = Math.hypot(...m.d);
     if (len < 0.9 || !this.fromHands(p, m.o, 0.8)) return;
-    a.mag--;
+    if (this.opt.ammo < 2) a.mag--;
     this.shoot(p, m.o, m.d.map(v => v / len), Math.max(now - 450, Math.min(now, num(m.rt) ? m.rt : now)), now);
   }
   /** Shots and throws have to start at the player, not around a corner or behind a wall. */
@@ -215,7 +215,7 @@ export class Room {
     const w = WEAPONS[p.w], a = p.ammo[p.w];
     if (now - p.lastFire < 60000 / w.rpm) return false;
     if (a.mag <= 0) { this.reload(p, now); return false; }
-    a.mag--; a.res = w.reserve;
+    if (this.opt.ammo < 2) a.mag--; a.res = w.reserve;
     const sp = w.ads + 0.008, y = p.yaw + (Math.random() - 0.5) * sp, q = p.pitch + (Math.random() - 0.5) * sp;
     this.shoot(p, [p.x, p.y + MOVE.eyeStand, p.z], [-Math.sin(y) * Math.cos(q), Math.sin(q), -Math.cos(y) * Math.cos(q)], now, now);
     return true;
@@ -227,7 +227,7 @@ export class Room {
     if (by !== v) { v.hurtBy = by.id; v.damagers.set(by.id, (v.damagers.get(by.id) || 0) + dmg); }
     const dead = v.hp <= 0.5;
     this.send(v, { t: 'd', hp: Math.ceil(v.hp), n: Math.round(dmg), from: [r2(by.x), r2(by.y), r2(by.z)] });
-    if (by !== v) this.send(by, { t: 'h', n: Math.round(dmg), head, kill: dead, p: [r2(v.x), r2(v.y), r2(v.z)] });
+    if (by !== v) this.send(by, { t: 'h', v: v.id, n: Math.round(dmg), head, kill: dead, p: [r2(v.x), r2(v.y), r2(v.z)] });
     if (!dead) return;
     v.hp = 0; v.alive = false; v.deaths++; v.streak = 0; v.reloadUntil = 0; v.respawnAt = now + RULES.respawn * 1000;
     const helpers = [];
@@ -242,13 +242,13 @@ export class Room {
   }
   reload(p, now) {
     const w = WEAPONS[p.w], a = p.ammo[p.w];
-    if (p.reloadUntil || a.mag >= w.mag || a.res <= 0) return;
+    if (p.reloadUntil || a.mag >= w.mag || (a.res <= 0 && !this.opt.ammo)) return;
     p.reloadUntil = now + reloadTime(p.w, a.mag) * 1000;
   }
   finishReload(p, now, early) {
     if (!p.reloadUntil || (now < p.reloadUntil && !early)) return;
-    const w = WEAPONS[p.w], a = p.ammo[p.w], n = Math.min(w.mag - a.mag, a.res);
-    a.mag += n; a.res -= n; p.reloadUntil = 0;
+    const w = WEAPONS[p.w], a = p.ammo[p.w], n = this.opt.ammo ? w.mag - a.mag : Math.min(w.mag - a.mag, a.res);
+    a.mag += n; if (!this.opt.ammo) a.res -= n; p.reloadUntil = 0;
   }
   throwNade(p, o, v, now) {
     if (p.nades <= 0) return;

@@ -107,18 +107,22 @@ export class SkinShop {
     t = { id, w, box, a: rt(W, H, THREE.SRGBColorSpace), b: rt(Math.round(W * 0.7), Math.round(H * 0.7), THREE.NoColorSpace), painted: false, size: W * H }; this.made.set(key, t); this.queue.push(t); return t;
   }
   brushes(id) { return this.brush[id] ??= [COLOR, SURFACE].map(end => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: HEAD(id) + end, uniforms: { box: { value: null }, px: { value: 0 }, art: { value: null } }, depthTest: false, depthWrite: false, toneMapped: false })); }
-  /** Gets every design ready to paint, so trying them on is instant. */
-  prepare() { return this.ready ??= this.compile(Object.keys(RECIPE)); }
+  /** Gets every design ready to paint, so trying them on is instant and matches do not stutter when a new one turns up. Each brush is tried once, because the first stroke is the slow one. */
+  prepare() { return this.ready ??= this.compile(Object.keys(RECIPE)).then(async () => {
+    const R = this.r, rt = [THREE.SRGBColorSpace, THREE.NoColorSpace].map(colorSpace => new THREE.WebGLRenderTarget(4, 4, { colorSpace, depthBuffer: false }));
+    for (const id of Object.keys(RECIPE)) { await new Promise(r => requestAnimationFrame(r)); const old = R.getRenderTarget(); this.brushes(id).forEach((m, i) => { m.uniforms.box.value ??= new THREE.Vector4(0, 0, 1, 0.3); m.uniforms.px.value ||= 0.01; this.quad.material = m; R.setRenderTarget(rt[i]); R.render(this.scene, this.cam); }); R.setRenderTarget(old); }
+    rt.forEach(t => t.dispose());
+  }); }
   compile(ids) {
     const R = this.r, rt = [THREE.SRGBColorSpace, THREE.NoColorSpace].map(colorSpace => new THREE.WebGLRenderTarget(4, 4, { colorSpace, depthBuffer: false })), old = R.getRenderTarget();
     const jobs = rt.map((t, i) => { const g = new THREE.Group(); for (const id of ids) g.add(new THREE.Mesh(this.quad.geometry, this.brushes(id)[i])); R.setRenderTarget(t); return R.compileAsync(g, this.cam); }); R.setRenderTarget(old);
     return Promise.race([Promise.all(jobs), new Promise(r => setTimeout(r, 15000))]).catch(e => console.warn(e)).finally(() => rt.forEach(t => t.dispose()));
   }
-  /** Prepares all waiting designs side by side, then paints them. */
-  async finish() {
+  /** Prepares all waiting designs side by side, then paints them. gently: one per picture, so a match does not stutter when many soldiers arrive. */
+  async finish(gently) {
     if (!this.queue.length) return; const list = this.queue.splice(0), R = this.r; await this.compile([...new Set(list.map(t => t.id))]);
     for (const t of list) {
-      const old = R.getRenderTarget(), art = t.id === 'koi' ? koiArt(t.a.width, t.a.height, t.box, t.w) : null;
+      if (gently) await new Promise(r => requestAnimationFrame(r)); const old = R.getRenderTarget(), art = t.id === 'koi' ? koiArt(t.a.width, t.a.height, t.box, t.w) : null;
       this.brushes(t.id).forEach((m, i) => { const rt = i ? t.b : t.a; m.uniforms.box.value = t.box; m.uniforms.px.value = t.box.z / rt.width; m.uniforms.art.value = art; this.quad.material = m; R.setRenderTarget(rt); R.render(this.scene, this.cam); }); R.setRenderTarget(old); art?.dispose(); t.painted = true; t.then?.forEach(f => f()); t.then = null;
     }
   }

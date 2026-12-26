@@ -24,7 +24,7 @@ export default function App() {
 
   useEffect(() => {
     let g, dead = false;
-    net.opened = () => { net.send(hello()); refreshAccount(); };
+    net.opened = () => { net.tell(hello()); refreshAccount(); };
     net.connect();
     (async () => {
       // stencils on the containers use the web font, so wait for it (but not forever)

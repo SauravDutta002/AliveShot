@@ -24,6 +24,9 @@ export default function Settings({ game }) {
       <div className="row"><span>Graphics</span>
         <div className="seg" role="group" aria-label="Graphics quality">{['auto', 'low', 'medium', 'high'].map(q => <button key={q} aria-pressed={s.quality === q} onClick={() => put('quality', q)}>{q[0].toUpperCase() + q.slice(1)}</button>)}</div>
       </div>
+      <div className="row"><span>Enemy outline</span>
+        <div className="seg foes" role="group" aria-label="Enemy outline color">{[['#ff2430', 'Red'], ['#ffe11f', 'Yellow'], ['#ff3df2', 'Pink'], ['', 'Off']].map(([c, l]) => <button key={l} aria-pressed={s.foe === c} onClick={() => put('foe', c)}>{c && <i style={{ background: c }} />}{l}</button>)}</div>
+      </div>
       <fieldset className="crosshair"><legend>Crosshair</legend>
         <div className="preview" style={{ backgroundImage: `url(${picture(MAPS[s.map]?.id || 'harbor', true)})` }}><Cross fixed /></div>
         <div className="row"><span>Shape</span>

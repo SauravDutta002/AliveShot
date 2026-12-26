@@ -97,7 +97,7 @@ export default function Admin() {
       <header><h1>Admin</h1><button className="btn" onClick={() => set({ admin: false })}>Back to game</button></header>
       {err && <p className="status bad" role="alert">{err}{data && ' The numbers below may be out of date.'}</p>}{!data && !err && <p>Loading…</p>}
       {data && <>
-        <div className={'now' + (data.live.playing ? ' busy' : '')}><b>{n(data.live.playing)}</b><div><h2>playing right now</h2><p>{n(data.live.online)} with the game open, {n(data.live.rooms.length)} {data.live.rooms.length === 1 ? 'room' : 'rooms'} open. Counts include you. Updates every 10 seconds.</p></div></div>
+        <div className={'now' + (data.live.playing ? ' busy' : '')}><b>{n(data.live.playing)}</b><div><h2>playing right now</h2><p>{n(data.live.online)} with the game open, {n(data.live.rooms.length)} {data.live.rooms.length === 1 ? 'room' : 'rooms'} open{data.live.solo > 0 && `, ${n(data.live.solo)} playing against bots`}. Counts include you. Updates every 10 seconds.</p></div></div>
         <nav>{[['over', 'Overview'], ['acc', 'Accounts'], ['match', 'Matches'], ['sec', 'Security']].map(([k, l]) => <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}>{l}</button>)}</nav>
         {tab === 'over' ? <Overview data={data} /> : tab === 'acc' ? <Accounts list={data.accounts} total={data.totals.accounts} /> : tab === 'sec' ? <Security list={data.security || []} /> : <Matches list={data.matches} />}
       </>}

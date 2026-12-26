@@ -21,9 +21,9 @@ export async function api(path, data) {
 }
 export async function signIn(kind, data) {
   const { token, user } = await api(kind, data);
-  write('aliveshot-token', token); set({ user, ...(!get().name && { name: user.name }) }); net.send(hello());
+  write('aliveshot-token', token); set({ user, ...(!get().name && { name: user.name }) }); net.tell(hello());
 }
-export async function signOut() { await api('logout', {}).catch(() => {}); write('aliveshot-token', null); set({ user: null, admin: false }); net.send(hello()); }
+export async function signOut() { await api('logout', {}).catch(() => {}); write('aliveshot-token', null); set({ user: null, admin: false }); net.tell(hello()); }
 
 /** Called whenever the server connection opens, and after matches to refresh the numbers. */
 export async function refreshAccount() {

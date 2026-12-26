@@ -8,7 +8,6 @@ import { randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { Room } from './game/room.js';
 import { navFor } from './game/bots.js';
-import { MAPS } from './shared/maps.js';
 import { initDb, later, dbReady } from './lib/db.js';
 import { handleApi, address } from './lib/api.js';
 import { fromToken } from './lib/accounts.js';
@@ -28,7 +27,7 @@ const SAFE = {
 };
 /** Counts something per address and says whether it is still within the limit for the time window. */
 function limiter(max, ms) { const seen = new Map(); setInterval(() => seen.clear(), ms).unref(); return k => { const n = (seen.get(k) || 0) + 1; seen.set(k, n); return n <= max; }; }
-const mayCreate = limiter(12, 60000), mayGuess = limiter(20, 60000), mayVisit = limiter(60, 3600000), sockets = new Map(); // address -> open connections
+const mayCreate = limiter(12, 60000), mayGuess = limiter(20, 60000), mayVisit = limiter(60, 3600000), mayReport = limiter(40, 3600000), sockets = new Map(); // address -> open connections
 
 const rooms = new Map();
 const lan = () => Object.values(os.networkInterfaces()).flat()
@@ -67,17 +66,24 @@ function newCode() {
 
 // ---- who is here, for the admin panel ----
 const seen = (ws, played) => { if (ws.vid) later(`insert into visits (hour, visitor, played) values (date_trunc('hour', now()), $1, $2) on conflict (hour, visitor) do update set played = visits.played or excluded.played`, [ws.vid, played]); };
-const playingNow = () => [...rooms.values()].filter(r => r.state === 'play').flatMap(r => r.humans);
+/** Connections of everybody in a match: in rooms here, or against bots on their own device. */
+const playingNow = () => [...rooms.values()].filter(r => r.state === 'play').flatMap(r => r.humans.map(p => p.ws)).concat([...wss.clients].filter(ws => ws.solo));
 function live() {
   return {
-    online: wss.clients.size, playing: playingNow().length, uptime: Math.round(process.uptime()),
+    online: wss.clients.size, playing: playingNow().length, solo: [...wss.clients].filter(ws => ws.solo).length, uptime: Math.round(process.uptime()),
     rooms: [...rooms.values()].map(r => ({ code: r.code, map: r.level.name, state: r.state, score: r.score, bots: r.players.size - r.humans.length, left: r.state === 'play' ? Math.max(0, Math.round((r.endAt - performance.now()) / 1000)) : 0, players: r.humans.map(p => ({ name: p.name, team: p.team, account: !!p.ws.user, kills: p.kills, ping: p.ping })) })),
   };
 }
 // only written while someone is playing, so an idle game lets the database sleep
-setInterval(() => { const ps = playingNow(); if (!ps.length) return; later('insert into samples (online, playing) values ($1, $2) on conflict do nothing', [wss.clients.size, ps.length]); ps.forEach(p => seen(p.ws, true)); }, 60000).unref();
+setInterval(() => { const ps = playingNow(); if (!ps.length) return; later('insert into samples (online, playing) values ($1, $2) on conflict do nothing', [wss.clients.size, ps.length]); ps.forEach(ws => seen(ws, true)); }, 60000).unref();
+/** Lists a bot match that a player's device has finished: [ember, tide, seconds, bots]. It is the device's word, so it only shows in the admin panel and never counts for an account. */
+const botMatch = (end, passed) => {
+  if (!Array.isArray(end) || end.length !== 4 || !end.every(v => Number.isInteger(v) && v >= 0 && v < 3600)) return false;
+  const [ember, tide, seconds, bots] = end; if (bots > 11 || ember > 500 || tide > 500 || seconds < 20 || seconds > passed + 5) return false;
+  later('insert into matches (code, humans, bots, ember, tide, seconds) values ($1, 1, $2, $3, $4, $5)', ['BOTS', bots, ember, tide, seconds]); return true;
+};
 const hooks = {
-  started: room => room.humans.forEach(p => seen(p.ws, true)),
+  started: room => { room.humans.forEach(p => seen(p.ws, true)); if (room.bots) setTimeout(() => navFor(room.level), 60); }, // the bots' route map is worked out during the countdown
   stats: (p, r) => { if (p.ws?.user) later('update users set kills = kills + $2, deaths = deaths + $3, assists = assists + $4, wins = wins + $5, matches = matches + $6, play_seconds = play_seconds + $7, last_seen = now() where id = $1', [p.ws.user, p.kills, p.deaths, p.assists, r.won ? 1 : 0, r.finished ? 1 : 0, r.seconds]); },
   ended: (room, seconds) => later('insert into matches (code, humans, bots, ember, tide, seconds) values ($1, $2, $3, $4, $5, $6)', [room.code, room.humans.length, room.players.size - room.humans.length, room.score[0], room.score[1], seconds]),
 };
@@ -109,12 +115,16 @@ wss.on('connection', (ws, req) => {
       if (m.token && dbReady()) fromToken(m.token).then(u => { ws.user = u ? u.id : null; }).catch(() => {});
       return;
     }
+    if (m.t === 'solo') { // a match against bots started, finished or was left on this player's device
+      if (ws.solo && m.end && mayReport(from) && botMatch(m.end, (now - ws.soloFrom) / 1000)) ws.soloFrom = now;
+      const on = m.on === true && !room; if (on && !ws.solo) ws.soloFrom = now; ws.solo = on; if (on && now - (ws.soloAt || 0) > 60000) { ws.soloAt = now; seen(ws, true); } return;
+    }
     if (m.t === 'create') {
       if (!mayCreate(from)) return fail('You are making rooms very quickly. Wait a minute and try again.');
       if (rooms.size >= MAX_ROOMS) return fail('The server is full right now. Try again in a few minutes.');
       leave();
-      room = new Room(newCode(), r => rooms.delete(r.code), hooks, m.map);
-      rooms.set(room.code, room);
+      room = new Room(newCode(), r => rooms.delete(r.code), hooks, m.map, m.ammo);
+      rooms.set(room.code, room); ws.solo = false;
       player = room.join(ws, m.name, m.sk);
       if (m.quick) room.practice(m.size, m.skill);
     } else if (m.t === 'join') {
@@ -124,9 +134,10 @@ wss.on('connection', (ws, req) => {
       if (r === room) return;
       const p = r.join(ws, m.name, m.sk);
       if (!p) return fail('That room is full.');
-      leave(); room = r; player = p;
+      leave(); room = r; player = p; ws.solo = false;
     } else if (m.t === 'leave') leave();
     else if (room) room.onMessage(player, m);
+    else if (m.t === 'ping' && typeof m.c === 'number') ws.send(JSON.stringify({ t: 'pong', c: m.c, s: performance.now() })); // the menu shows the ping too
   });
   ws.on('close', leave);
 });
@@ -135,8 +146,6 @@ setInterval(() => {
 }, 15000);
 
 await initDb();
-// bots' route maps are worked out one by one after the start, not in the middle of somebody's match
-MAPS.forEach((m, i) => setTimeout(() => navFor(m), 1500 + i * 1500).unref());
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`AliveShot server listening on port ${PORT}`);
   if (!HOSTED && fs.existsSync(DIST)) console.log(`  Play here:     http://localhost:${PORT}\n  Same Wi-Fi:    ${lan().map(a => `http://${a}:${PORT}`).join('  ')}`);
